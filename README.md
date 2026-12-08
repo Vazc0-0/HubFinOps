@@ -38,8 +38,9 @@ dá para gerar tudo de novo.
 > **local model** (qwen3 via Docker Model Runner). One team analyses Azure costs (FOCUS format) and writes a FinOps report;
 > another documents Azure Logic Apps from their JSON definitions and compares versions. The rule throughout: **code computes,
 > the AI explains, and every output is checked against a known answer** — including the agents themselves, through an
-> evaluation that measures right answers and hallucinations. Everything runs with one `docker compose up` (Postgres, Grafana,
-> signed alert webhooks, a local hub) and is tested on every push. All cost data is synthetic; one Logic App runs on my
+> evaluation that measures right answers and hallucinations. Everything runs with one `docker compose up` (Postgres, Grafana with
+> in-dashboard alerts, a local hub where you can also chat with the agents) or on **Azure Container Apps** (Entra ID sign-in,
+> managed identities, a scheduled job that collects real FOCUS cost exports read-only), and is tested on every push. All cost data is synthetic; one Logic App runs on my
 > personal Azure for Students account.
 
 ---
@@ -134,6 +135,8 @@ flowchart LR
 | ![Avaliação](docs/img/avaliacao-resumo.png) | ![Comparação](docs/img/hub-comparacao.png) |
 | **Executar com log ao vivo** | **Painel de operação no Grafana** |
 | ![Executar](docs/img/hub-executar-log.png) | ![Grafana: operação](docs/img/grafana-operacao.png) |
+| **Conversa com os agentes (`/operacao#conversar`)** | **Na nuvem: job de sincronização pelo hub** |
+| ![Conversa com os agentes](docs/img/hub-conversar.png) | ![Job de sincronização](docs/img/hub-job-nuvem.png) |
 | **Catálogo de automações** | |
 | ![Catálogo de automações](docs/img/hub-catalogo.png) | |
 
@@ -169,6 +172,37 @@ O hub também roda fora do Docker (`python tools/hub.py`) e todas as tarefas rod
 No container, as tarefas que precisam de programas do PC (sincronizar com o Azure, que usa o `az login`, e a avaliação,
 que usa o Docker) aparecem como **Só no PC**, com o comando para rodar no terminal. Na nuvem, os botões do Azure iniciam o
 job de sincronização ([docs/nuvem.md](docs/nuvem.md)).
+
+## Na nuvem (Azure Container Apps)
+
+O mesmo código roda no Azure, com um comando e sem Docker no PC (as imagens são construídas no próprio registro):
+
+```bash
+az login
+python azure/nuvem/implantar.py --grupo rg-hubfinops --local brazilsouth --simular   # mostra tudo sem criar nada
+python azure/nuvem/implantar.py --grupo rg-hubfinops --local brazilsouth
+```
+
+```mermaid
+flowchart LR
+  U["Usuário"] -- "HTTPS + login Microsoft Entra ID" --> H["hub (único público)"]
+  H -- "/grafana" --> G["grafana (interno)"] --> P[("postgres (interno)")]
+  H -- "conversa (token)" --> A["agentes (interno)<br/>docker agent serve api"] --> M["GPT-5.4 mini (Foundry)"]
+  H -- "inicia" --> J["job sincronizar<br/>a cada 6 h"]
+  J -- "identidade gerenciada<br/>só leitura" --> AZ["Azure: exportação FOCUS,<br/>Resource Graph, Azure Monitor"]
+  J -- "carrega" --> P
+```
+
+- **Login do Microsoft Entra ID** na frente do hub; Grafana, agentes e Postgres não têm endereço público.
+- **Sem chave e sem senha no código:** identidades gerenciadas (o job só lê; o hub só pode iniciar o job, sem
+  `listSecrets`), senhas aleatórias a cada implantação guardadas só como segredos dos apps.
+- **Dados reais quando quiser:** com a exportação FOCUS configurada, o job coleta custos e inventário e o painel passa a
+  mostrar os custos reais; sem ela, continua com os dados de demonstração.
+- Imagens sem root, `docker-agent` conferido pelo SHA-256, template validado a cada `push`.
+
+Passo a passo, permissões, custos e limites: [`docs/nuvem.md`](docs/nuvem.md). As telas da conversa e do job estão em
+[Telas](#telas); a do job foi tirada com um Azure falso, como nos testes, e a da conversa com um modelo de teste que só
+devolve a saída da ferramenta (de verdade, quem responde é o modelo configurado: GPT-5.4 mini ou qwen3).
 
 ## Resultados
 
@@ -207,6 +241,22 @@ Na sua máquina, o mesmo conjunto roda com `python tools/rodar.py ci` e, com o a
 (termina com `RESULTADO: AMBIENTE OK`). O [Dependabot](.github/dependabot.yml) abre pull requests quando saem versões novas das
 actions (já com o SHA novo), das imagens do compose e dos Dockerfiles. Opcional: `pip install pre-commit==4.6.2 && pre-commit install` roda o `ruff`
 e o `gitleaks` antes de cada commit.
+
+## O que dá para perguntar aos agentes
+
+Os agentes respondem **só com o que as ferramentas deles leem**: dados já coletados (os de demonstração ou os do job de
+sincronização). Eles não consultam o Azure ao vivo e não alteram nada; cada número sai de código.
+
+| Equipe | Exemplos de pergunta |
+|---|---|
+| **FinOps** | "Qual ambiente vai estourar o orçamento?" · "Quanto dá para economizar no desenvolvimento?" · "Teve anomalia de custo?" · "Me fala da vm-carga-dev" · "Quanto custa o que não é produção?" · "Gera o relatório executivo da integração" |
+| **Documentação** | "Quais Logic Apps estão críticas e por quê?" · "Explica o que a lgc-desvios-processo faz" · "Que problemas de boas práticas existem?" · "O que mudou na última versão?" · "Quem chama quem?" · "Quais conexões estão com erro?" |
+
+Fora do alcance: o que não está nos dados coletados (logins no portal, regras de rede, outros serviços) e qualquer ação
+no Azure. Nesses casos o certo é dizer que não tem a informação, e a [avaliação](#avaliação-dos-agentes) mede isso com 3
+perguntas-armadilha. Pergunta conceitual ("o que é uma reserva?") o modelo explica, sem dar números que não vieram de uma
+ferramenta. Para enxergar mais do Azure (Advisor, alertas do Monitor, todas as Logic Apps pelo Resource Graph), o caminho é
+uma ferramenta de leitura nova, com teste contra um Azure falso.
 
 ## Avaliação dos agentes
 
@@ -447,7 +497,7 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - O modelo local é pequeno: por isso a redação dos números fica em código. Com um modelo maior, dá para devolver a redação ao agente mantendo os validadores e a avaliação.
 - O que um trecho de JavaScript (ação *Execute JavaScript Code*) lê de outras ações não é analisado; a documentação avisa quando isso acontece.
 - Os chamados estão desligados até a integração com o Jira (o receptor local continua testado).
-- A coleta de dados reais está pronta e testada contra um Azure falso; ainda falta rodar com a exportação FOCUS da empresa.
+- A coleta de dados reais está pronta e testada contra um Azure falso; ainda não rodou com uma exportação FOCUS real.
 - Na nuvem, o Postgres é um container com dados recriados a cada sincronização (histórico longo: Azure Database for PostgreSQL).
 - No FinOps por ambiente, as economias de *rightsizing* (50% com um tamanho abaixo) e de desligar fora do horário (60 das 168 horas) são estimativas: a VM desligada deixa de pagar computação, mas o disco continua cobrando.
 
@@ -458,10 +508,10 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - [ ] Catálogo com todas as Logic Apps da assinatura (Azure Resource Graph), não só as configuradas
 - [ ] Chamados num Jira de verdade (API oficial do Jira Cloud)
 - [x] Coleta do custo real (exportação FOCUS) e do inventário (Resource Graph + Azure Monitor) com identidade gerenciada
-- [ ] Ligar a coleta na exportação FOCUS da empresa e conferir os primeiros números com o Cost Management
+- [ ] Rodar a coleta com uma exportação FOCUS real e conferir os primeiros números com o Cost Management
 - [x] Painel do Grafana por subscrição e alerta de orçamento (previsão acima de 100%)
 - [x] Implantação no Azure Container Apps (Bicep + script, login do Entra ID, job agendado, conversa com os agentes)
-- [ ] Rodada da avaliação com o GPT-5.4 mini no Foundry (configuração pronta em [`docs/foundry.md`](docs/foundry.md)): usar na empresa se não piorar acertos nem invenções
+- [ ] Rodada da avaliação com o GPT-5.4 mini no Foundry (configuração pronta em [`docs/foundry.md`](docs/foundry.md)): trocar de modelo só se não piorar acertos nem invenções
 
 ## Fontes oficiais
 

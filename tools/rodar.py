@@ -81,7 +81,7 @@ TAREFAS = {
                   "Sincroniza com o Azure e carrega no Grafana, como o agendador faz a cada N horas. Para agendar: "
                   "python tools/agendador.py --instalar --a-cada 6 (Agendador de Tarefas do Windows).", "Azure"),
     "grafana": ("Carregar dados no Grafana", [PY, "tools/carregar_grafana.py"],
-                "Leva execuções do Azure, preços, histórico e chamados para o Postgres do Grafana "
+                "Leva o FinOps da subscrição, as execuções do Azure, preços e histórico para o Postgres do Grafana "
                 "(precisa do docker compose rodando).", "Grafana"),
     "avaliar_agentes": ("Avaliação dos agentes", [PY, "evals/avaliar.py"],
                         "Faz as 23 perguntas com resposta conhecida às duas equipes e mede acertos e invenções. "

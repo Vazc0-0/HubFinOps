@@ -37,7 +37,7 @@ flowchart LR
 
 ## Antes de começar
 
-- **Azure CLI** no PC da empresa (`winget install --exact --id Microsoft.AzureCLI`) e `az login`. **Docker não é necessário**:
+- **Azure CLI** no PC (`winget install --exact --id Microsoft.AzureCLI`) e `az login`. **Docker não é necessário**:
   as imagens são construídas no próprio registro (`az acr build`).
 - No grupo de recursos: **Owner** (ou Contributor + User Access Administrator). O template cria atribuições de função e uma
   função personalizada (a do hub sobre o job).

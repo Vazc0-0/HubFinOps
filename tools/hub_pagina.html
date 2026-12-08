@@ -131,7 +131,12 @@ iframe.grafana{width:100%;height:760px;border:1px solid var(--card-borda);border
 .chat{display:flex;flex-direction:column;gap:10px;max-height:56vh;overflow:auto;padding:4px 2px}
 .msg{max-width:78%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;line-height:1.5;font-size:14px;border:1px solid var(--card-borda)}
 .msg.eu{align-self:flex-end;background:var(--ico-ativo);color:var(--texto)}
-.msg.agente{align-self:flex-start;background:var(--card);color:var(--texto2)}
+.msg.agente{align-self:flex-start;background:var(--card);color:var(--texto2);max-width:94%;overflow-x:auto}
+.msg.agente.formatada{white-space:normal}
+.msg table{border-collapse:collapse;margin:8px 0;font-size:13px}
+.msg th,.msg td{border-bottom:1px solid var(--card-borda);padding:5px 10px;text-align:left;vertical-align:top}
+.msg th{color:var(--muted);font-weight:600}
+.msg p{margin:6px 0}
 .msg .ferr{display:inline-block;font:12px 'JetBrains Mono',ui-monospace,monospace;background:var(--chip);color:var(--muted);border-radius:6px;padding:1px 6px;margin:0 4px 6px 0}
 .msg .ferr.recusada{color:var(--alerta)}
 .envio{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
@@ -470,6 +475,20 @@ function renderConversa(){
     sel.innerHTML = [...A.agentes].sort((x, y) => (x.id === 'finops' ? -1 : y.id === 'finops' ? 1 : 0)).map(a => `<option value="${esc(a.id)}">${esc(nomes[a.id] || a.id)}</option>`).join('');
   }
 }
+/* markdown mínimo das respostas (tabelas com |, **negrito**, parágrafos); tudo escapado antes */
+function mdSimples(t){
+  const linhas = t.split('\n'), out = []; let i = 0;
+  const neg = x => esc(x).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const celulas = l => l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
+  while (i < linhas.length) {
+    if (linhas[i].includes('|') && i + 1 < linhas.length && /^\s*\|?\s*:?-{3,}/.test(linhas[i+1])) {
+      const cab = celulas(linhas[i]); i += 2; const corpo = [];
+      while (i < linhas.length && linhas[i].includes('|')) corpo.push(celulas(linhas[i++]));
+      out.push(`<table><thead><tr>${cab.map(c => `<th>${neg(c)}</th>`).join('')}</tr></thead><tbody>${corpo.map(r => `<tr>${r.map(c => `<td>${neg(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    } else { if (linhas[i].trim() && !/^RESULTADO:/.test(linhas[i].trim())) out.push(`<p>${neg(linhas[i])}</p>`); i++; }
+  }
+  return out.join('');
+}
 function bolha(classe, texto){ const d = document.createElement('div'); d.className = 'msg ' + classe; d.textContent = texto || ''; $('#chat').appendChild(d); $('#chat').scrollTop = 1e9; return d; }
 $('#chat-agente').onchange = () => { $('#chat').innerHTML = ''; };
 $('#chat-texto').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#chat-form').requestSubmit(); } });
@@ -503,6 +522,7 @@ $('#chat-form').onsubmit = async e => {
       }
     }
     if (primeiro) corpo.textContent = '(sem resposta)';
+    else { corpo.innerHTML = mdSimples(corpo.textContent); resp.classList.add('formatada'); }
   } catch (err) { corpo.textContent = 'Erro: ' + err.message; }
   $('#chat-enviar').disabled = false; $('#chat-texto').focus();
 };
