@@ -5,10 +5,10 @@ e medido por uma avaliação com gabarito.**
 
 [![CI](https://github.com/Vazc0-0/agentes-ia-docker/actions/workflows/ci.yml/badge.svg)](https://github.com/Vazc0-0/agentes-ia-docker/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
-![Docker Agent](https://img.shields.io/badge/Docker_Agent-modelo_local_qwen3-2496ED?logo=docker&logoColor=white)
+![Docker Agent](https://img.shields.io/badge/Docker_Agent-qwen3_local_ou_GPT--5.4_mini_(Foundry)-2496ED?logo=docker&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-13-F46800?logo=grafana&logoColor=white)
 ![Azure Logic Apps](https://img.shields.io/badge/Azure-Logic_Apps-0078D4?logo=microsoftazure&logoColor=white)
-![Avaliação](https://img.shields.io/badge/avaliação_qwen3-19%2F20_sem_invenção-1F8F5A)
+![Avaliação](https://img.shields.io/badge/avaliação_qwen3-22%2F23_sem_invenção-1F8F5A)
 ![Leitor](https://img.shields.io/badge/leitor_de_Logic_Apps-451.916_verificações-1F8F5A)
 
 ![Painel FinOps do hub](docs/img/hub-painel-escuro.png)
@@ -47,7 +47,7 @@ dá para gerar tudo de novo.
 
 | | |
 |---|---|
-| **19 / 20** | perguntas certas do agente com o modelo local qwen3, **sem nenhum número, recurso ou arquivo inventado** (inclusive nas 3 armadilhas) |
+| **22 / 23** | perguntas certas do agente com o modelo local qwen3, **sem nenhum número, recurso ou arquivo inventado** (inclusive nas 3 armadilhas) |
 | **451.916** | verificações do leitor de Logic Apps, todas certas, com gabarito escrito à mão, exemplos oficiais e 2.000 fluxos aleatórios |
 | **R$ 2.311,32/mês** | de economia achada nos 3 ambientes fictícios (produção, desenvolvimento e integração), cada valor com evidência e conferido com gabarito, mais **R$ 153,27/mês já realizados e medidos** nos dados |
 | **15 × 15** | ações cobradas por execução: previstas só lendo o JSON × medidas pelo Azure Monitor na Logic App real |
@@ -89,7 +89,7 @@ Daí vieram as regras do projeto:
 ```mermaid
 flowchart LR
   subgraph PC["PC"]
-    M["Modelo local<br/>qwen3 (Docker Model Runner)"]
+    M["Modelo dos agentes<br/>qwen3 local (Docker Model Runner)<br/>ou GPT-5.4 mini (Foundry)"]
     A1["Equipe FinOps"]
     A2["Equipe de documentação"]
     E["Avaliação<br/>evals/"]
@@ -137,7 +137,8 @@ flowchart LR
 
 ## Como rodar
 
-**Pré-requisitos:** Docker Desktop 4.63+ (já traz o Docker Agent), Docker Model Runner ativado e Python 3.10+ no PATH.
+**Pré-requisitos:** Docker Desktop 4.63+ (já traz o Docker Agent) e Python 3.10+ no PATH. Para o modelo local, o Docker Model Runner
+ativado; para o GPT-5.4 mini no Microsoft Foundry, as variáveis `AZURE_OPENAI_*` no `.env` (veja [Modelo dos agentes](#modelo-dos-agentes-duas-opções)).
 As ferramentas usam só a biblioteca padrão do Python: não há `pip install` para rodar.
 
 ```bash
@@ -149,10 +150,13 @@ python tools/preparar_ambiente.py      # só na primeira vez: cria o .env com o 
 docker compose up -d --build           # painel FinOps em http://localhost:8090 (operação em /operacao) · Grafana em http://localhost:3000 (admin / admin)
 python tools/carregar_grafana.py       # ou pelo hub: Executar → Carregar dados no Grafana
 
-# 3. Conversar com os agentes (modelo local)
+# 3. Conversar com os agentes
+#    em casa (qwen3 local):
 docker model pull ai/qwen3
 docker agent run agents/finops.yaml         # "Analise os custos e gere o relatório"
 docker agent run agents/documentacao.yaml   # "Documente as Logic Apps" · "O que mudou na lgc-desvios-processo?"
+#    na empresa (GPT-5.4 mini no Foundry, com o .env preenchido):
+docker agent run --env-from-file .env agents/finops.yaml
 
 # 4. Medir os agentes
 python evals/avaliar.py
@@ -169,7 +173,7 @@ que usa o Docker) aparecem como **Só no PC**, com o comando para rodar no termi
 | Bateria do leitor de Logic Apps | **451.916 / 451.916** verificações: agendas, 28 expressões, gatilhos, fluxos com gabarito escrito à mão, exemplos JSON da documentação oficial, 2.000 fluxos aleatórios e mutações |
 | Previsto × medido (Azure real) | **15 ações cobradas por execução previstas** só lendo o JSON e **15 medidas** pelo Azure Monitor |
 | Relatório FinOps | Acha as 4 anomalias do gabarito, com valores conferidos pelo validador |
-| Avaliação dos agentes | qwen3: **19 / 20** na última rodada (antes das 3 perguntas do catálogo, ainda não rodadas com o modelo), nenhuma invenção. gemma3: **0 / 13**, porque não chama as ferramentas (escreve a chamada como texto) |
+| Avaliação dos agentes | qwen3: **22 / 23** na última rodada (25/11, já com as 3 perguntas do catálogo), nenhuma invenção. gemma3: **0 / 13**, porque não chama as ferramentas (escreve a chamada como texto) |
 | Receptor de alertas | **36 / 36** verificações com alertas reais do Grafana, incluindo a assinatura (sem assinatura, segredo errado, alterado ou velho → recusado) |
 | Agendador e histórico | **24 / 24** verificações: comando do Agendador de Tarefas, rodada que para no primeiro erro, carga que acumula no Postgres |
 | Comparação de versões | **24 / 24** verificações com mudanças de gabarito e versões do Azure lidas de um servidor falso |
@@ -213,9 +217,10 @@ Os testes conferem o **código**. A avaliação confere o **agente** (modelo + i
 - O corretor também é testado (`tests/testar_avaliador.py`, roda no CI) com respostas boas, ruins (inclusive o relatório
   alucinado da primeira tentativa) e respostas reais dos modelos.
 
-| Rodada (23/11, qwen3) | Perguntas | Acertos | Com invenção | Tempo médio |
+| Rodada (qwen3) | Perguntas | Acertos | Com invenção | Tempo médio |
 |---|---|---|---|---|
-| Final, corretor que pega arquivo inventado | 20 | **19 / 20** | **0** | 37 s |
+| 25/11, com as 3 perguntas do catálogo | 23 | **22 / 23** | **0** | 34 s |
+| 23/11, corretor que pega arquivo inventado | 20 | 19 / 20 | 0 | 37 s |
 | Mesma rodada que antes aparecia como 13 / 13, corrigida de novo com o corretor novo | 13 | 7 / 13 | 6 | 39 s |
 
 | Modelo (13 perguntas) | Acertos | Ferramenta em texto | Tempo médio |
@@ -236,11 +241,13 @@ informou e repassar a resposta com os mesmos nomes e valores. Outras correções
 - a armadilha de ambiente foi trocada: "homologação" é apelido válido de Integração, então a pergunta antiga era ambígua, não
   difícil.
 
-O erro que sobrou (`ambientes-realizada`): o valor e a ação vêm certos, mas o agente escreve "o disco" sem o nome
-`disk-hml-antigo`, nas 3 últimas rodadas.
+Na rodada de 25/11, as 3 perguntas do catálogo vieram certas e o erro antigo (`ambientes-realizada`, que citava "o disco" sem o
+nome `disk-hml-antigo`) não apareceu. O que sobrou (`finops-relatorio`): o agente gera o relatório e diz que ele foi
+"validado com sucesso", mas não repete o veredito do validador (`RELATÓRIO CONFIÁVEL`), que é o que o gabarito pede.
 
 ```bash
-python evals/avaliar.py                          # 23 perguntas com o modelo dos YAMLs (ai/qwen3)
+python evals/avaliar.py                          # 23 perguntas com o modelo dos YAMLs (Foundry se o .env tiver AZURE_OPENAI_*, senão qwen3)
+python evals/avaliar.py --modelo foundry         # força o GPT-5.4 mini do Foundry · --modelo local força o qwen3
 python evals/avaliar.py --modelo dmr/ai/gemma3   # outro modelo local, mesmas perguntas
 python evals/avaliar.py --so finops              # só uma equipe · --caso <id> para uma pergunta
 python evals/avaliar.py --repetir 3              # cada pergunta 3 vezes (o modelo varia de uma vez para outra)
@@ -383,10 +390,24 @@ passou de **1 hora para 5 minutos** (730 → 8.760 execuções por mês) e apare
 Azure vêm da API oficial (*Workflow Versions - List*) e só a definição é guardada (os parâmetros podem ter valores sensíveis);
 a versão de criação, ainda vazia, não conta como mudança.
 
+## Modelo dos agentes: duas opções
+
+Os agentes funcionam com dois modelos, sem mudar o código. Ferramentas, instruções e a regra "o código calcula, a IA explica"
+são as mesmas nas duas opções.
+
+| Opção | Modelo | Quando é usado |
+|---|---|---|
+| **Casa** | qwen3 no Docker Model Runner (nada sai da máquina) | Sem as variáveis do Foundry |
+| **Empresa** | GPT-5.4 mini no Microsoft Foundry | Com `AZURE_OPENAI_BASE_URL`, `AZURE_OPENAI_DEPLOYMENT` e `AZURE_OPENAI_API_KEY` no `.env` |
+
+Nos YAMLs, os agentes usam o modelo `principal` (`first_available: [foundry, local]`), que escolhe sozinho. A chave fica só no
+`.env`, que está fora do Git. Criar o deployment no Foundry, testar com `agents/teste_foundry.yaml` e avaliar:
+[`docs/foundry.md`](docs/foundry.md).
+
 ## Estrutura
 
 ```text
-agents/        equipes do Docker Agent (FinOps e documentação)
+agents/        equipes do Docker Agent (FinOps e documentação) e o teste curto do modelo no Foundry
 tools/         ferramentas em Python: leitor, documentação, catálogo, comparação, Azure, agendador, receptor de alertas e hub
 docker/        imagem do hub e do receptor (Python + cliente do Postgres)
 evals/         avaliação dos agentes: perguntas com gabarito, corretor e resultados por modelo
@@ -419,13 +440,14 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - [ ] Custo real em vez dos dados fictícios: exportação FOCUS agendada de cada tenant ou acesso de leitura ao Cost Management
 - [ ] Inventário real pelo Azure Resource Graph em cada tenant (com Azure Lighthouse para ler vários de um lugar só)
 - [ ] Painel do Grafana por ambiente e alerta de orçamento (previsão acima de 100%)
-- [ ] Modelo maior (ex.: Azure OpenAI) avaliado com as mesmas perguntas: só troca se não piorar acertos nem invenções
+- [ ] Rodada da avaliação com o GPT-5.4 mini no Foundry (configuração pronta em [`docs/foundry.md`](docs/foundry.md)): usar na empresa se não piorar acertos nem invenções
 
 ## Fontes oficiais
 
-- **Docker:** [Docker Agent](https://docs.docker.com/ai/docker-agent/) · [Docker Model Runner (provider dmr)](https://docs.docker.com/ai/docker-agent/providers/dmr/) · [Ferramenta script](https://docs.docker.com/ai/docker-agent/tools/script/) · [Modelos locais e chamada de ferramentas](https://www.docker.com/blog/local-llm-tool-calling-a-practical-evaluation/)
+- **Docker:** [Docker Agent](https://docs.docker.com/ai/docker-agent/) · [Modelos (first_available, base_url)](https://docs.docker.com/ai/docker-agent/configuration/models/) · [Docker Model Runner (provider dmr)](https://docs.docker.com/ai/docker-agent/providers/dmr/) · [Ferramenta script](https://docs.docker.com/ai/docker-agent/tools/script/) · [Modelos locais e chamada de ferramentas](https://www.docker.com/blog/local-llm-tool-calling-a-practical-evaluation/)
 - **Logic Apps:** [Workflow Definition Language](https://learn.microsoft.com/azure/logic-apps/workflow-definition-language-schema) · [Gatilhos e ações](https://learn.microsoft.com/azure/logic-apps/logic-apps-workflow-actions-triggers) · [Tratamento de erros](https://learn.microsoft.com/azure/logic-apps/error-exception-handling) · [Histórico e reenvio de execuções](https://learn.microsoft.com/azure/logic-apps/view-workflow-status-run-history) · [Conexões de API](https://learn.microsoft.com/azure/logic-apps/manage-logic-apps-with-azure-portal#view-connections) · [Recurso de conexão (Microsoft.Web/connections)](https://learn.microsoft.com/azure/templates/microsoft.web/connections) · [Cobrança](https://learn.microsoft.com/azure/logic-apps/logic-apps-pricing) · [Métricas](https://learn.microsoft.com/azure/logic-apps/monitor-logic-apps-reference#metrics) · [Versões (REST)](https://learn.microsoft.com/rest/api/logic/workflow-versions/list)
 - **FinOps:** [FinOps Framework](https://www.finops.org/framework/) · [FOCUS](https://focus.finops.org/) · [FinOps hubs (vários tenants)](https://learn.microsoft.com/cloud-computing/finops/toolkit/hubs/finops-hubs-overview) · [Exportações do Cost Management](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-improved-exports) · [Azure Lighthouse](https://learn.microsoft.com/azure/lighthouse/concepts/cross-tenant-management-experience) · [Lighthouse em empresas com vários tenants](https://learn.microsoft.com/azure/lighthouse/concepts/enterprise) · [Vários tenants Microsoft Entra (CAF)](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/landing-zone/design-area/multi-tenant/scenarios) · [Auto-shutdown de VM](https://learn.microsoft.com/azure/virtual-machines/auto-shutdown-vm) · [Start/Stop VMs v2](https://learn.microsoft.com/azure/azure-functions/start-stop-v2/overview) · [Coletar e revisar dados de custo (Well-Architected)](https://learn.microsoft.com/azure/well-architected/cost-optimization/collect-review-cost-data)
+- **Microsoft Foundry:** [Endpoints (v1, Responses API)](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/endpoints) · [Regiões dos modelos](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) · [Dados, privacidade e segurança](https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy)
 - **Azure e Windows:** [Esquema FOCUS do Azure](https://learn.microsoft.com/azure/cost-management-billing/dataset-schema/cost-usage-details-focus) · [Agendador de Tarefas (schtasks create)](https://learn.microsoft.com/windows-server/administration/windows-commands/schtasks-create)
 - **Grafana:** [Alertas por arquivo](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/) · [Webhook e assinatura HMAC](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) · [Datasource PostgreSQL](https://grafana.com/docs/grafana/latest/datasources/postgres/configure/)
 

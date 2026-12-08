@@ -4,6 +4,7 @@
 # Rodar a partir da RAIZ do projeto:
 #   docker agent run agents/documentacao.yaml
 #   docker agent run --exec agents/documentacao.yaml "Documente as Logic Apps"
+#   Empresa (GPT-5.4 mini no Foundry): acrescente --env-from-file .env  ·  Casa: qwen3 local (veja docs/foundry.md)
 #
 # Lições da fase 1 aplicadas desde o início:
 #   - leitura do JSON, documentação e achados são feitos em CÓDIGO (tools/doc_logicapp.py);
@@ -12,6 +13,7 @@
 #   - argumento das ferramentas lido pela variável de ambiente (funciona no Windows).
 
 models:
+  # --- Opção 1: qwen3 local no Docker Model Runner (em casa; nada sai da máquina) ---
   local:
     provider: dmr
     model: ai/qwen3
@@ -22,9 +24,28 @@ models:
         chat_template_kwargs:
           enable_thinking: false
 
+  # --- Opção 2: GPT-5.4 mini no Microsoft Foundry (ambiente da empresa) ---
+  # Usado quando as três variáveis AZURE_OPENAI_* existem (no .env, passado com --env-from-file .env).
+  # Endpoint v1 do Foundry: https://<recurso>.openai.azure.com/openai/v1/ e o NOME DO DEPLOYMENT no campo model.
+  # Docs: https://learn.microsoft.com/azure/foundry/foundry-models/concepts/endpoints
+  #       https://docs.docker.com/ai/docker-agent/configuration/models/  (base_url, token_key, ${env.VAR}, first_available)
+  foundry:
+    provider: openai
+    model: ${env.AZURE_OPENAI_DEPLOYMENT}
+    base_url: ${env.AZURE_OPENAI_BASE_URL}
+    token_key: AZURE_OPENAI_API_KEY
+    max_tokens: 4096
+    thinking_budget: low
+
+  # Escolha automática: Foundry se as variáveis estiverem preenchidas (empresa); senão o qwen3 local (casa).
+  principal:
+    first_available:
+      - foundry
+      - local
+
 agents:
   root:
-    model: local
+    model: principal
     description: Orquestrador que responde perguntas e coordena a documentação das Logic Apps
     welcome_message: |
       Olá! Eu documento Logic Apps (exemplos fictícios e as reais que estiverem em logicapps/reais).
@@ -49,7 +70,7 @@ agents:
           timeout: 60
 
   documentador:
-    model: local
+    model: principal
     description: Lê as definições das Logic Apps, explica o que cada uma faz e aponta riscos de boas práticas
     instruction: |
       Você documenta Logic Apps para a equipe de automação. Responda em português do Brasil, de forma simples.

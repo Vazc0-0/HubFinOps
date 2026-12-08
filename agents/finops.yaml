@@ -5,10 +5,15 @@
 #   docker agent run agents/finops.yaml
 #   docker agent run --exec agents/finops.yaml "Analise os custos e gere o relatório"
 #
-# Modelo local via Docker Model Runner (nada sai da máquina):
-#   docker model pull ai/qwen3
+# Duas opções de modelo (escolha automática, veja docs/foundry.md):
+#   Empresa: GPT-5.4 mini no Microsoft Foundry, com as variáveis AZURE_OPENAI_* no .env:
+#     docker agent run --env-from-file .env agents/finops.yaml
+#   Casa: qwen3 local via Docker Model Runner (nada sai da máquina), sem as variáveis do Foundry:
+#     docker model pull ai/qwen3
+#     docker agent run agents/finops.yaml
 
 models:
+  # --- Opção 1: qwen3 local no Docker Model Runner (em casa; nada sai da máquina) ---
   local:
     provider: dmr
     model: ai/qwen3
@@ -20,9 +25,28 @@ models:
         chat_template_kwargs:
           enable_thinking: false
 
+  # --- Opção 2: GPT-5.4 mini no Microsoft Foundry (ambiente da empresa) ---
+  # Usado quando as três variáveis AZURE_OPENAI_* existem (no .env, passado com --env-from-file .env).
+  # Endpoint v1 do Foundry: https://<recurso>.openai.azure.com/openai/v1/ e o NOME DO DEPLOYMENT no campo model.
+  # Docs: https://learn.microsoft.com/azure/foundry/foundry-models/concepts/endpoints
+  #       https://docs.docker.com/ai/docker-agent/configuration/models/  (base_url, token_key, ${env.VAR}, first_available)
+  foundry:
+    provider: openai
+    model: ${env.AZURE_OPENAI_DEPLOYMENT}
+    base_url: ${env.AZURE_OPENAI_BASE_URL}
+    token_key: AZURE_OPENAI_API_KEY
+    max_tokens: 4096
+    thinking_budget: low
+
+  # Escolha automática: Foundry se as variáveis estiverem preenchidas (empresa); senão o qwen3 local (casa).
+  principal:
+    first_available:
+      - foundry
+      - local
+
 agents:
   root:
-    model: local
+    model: principal
     description: Orquestrador FinOps que coordena a análise de custos Azure
     welcome_message: |
       Olá! Sou o orquestrador FinOps (dados SINTÉTICOS de demonstração).
@@ -57,7 +81,7 @@ agents:
           timeout: 60
 
   analista_custos:
-    model: local
+    model: principal
     description: Analista de custos que consulta os dados FOCUS e explica anomalias
     instruction: |
       Você é um analista FinOps. Responda em português do Brasil, de forma objetiva.
@@ -106,7 +130,7 @@ agents:
             required: [nome]
 
   analista_ambientes:
-    model: local
+    model: principal
     description: Analista FinOps por ambiente (um tenant por ambiente) - orçamento, economia potencial e realizada, custo fora de produção
     instruction: |
       Você é o analista FinOps dos ambientes da empresa. Cada ambiente é um tenant do Azure: Contoso Produção,
@@ -171,7 +195,7 @@ agents:
             required: [tenant]
 
   relator:
-    model: local
+    model: principal
     description: Gera, salva e valida o relatório FinOps para gestores
     instruction: |
       Você é responsável pelo relatório FinOps. Responda em português do Brasil.

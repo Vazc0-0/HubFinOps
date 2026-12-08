@@ -71,12 +71,12 @@ TAREFAS = {
                 "Leva execuções do Azure, preços, histórico e chamados para o Postgres do Grafana "
                 "(precisa do docker compose rodando).", "Grafana"),
     "avaliar_agentes": ("Avaliação dos agentes", [PY, "evals/avaliar.py"],
-                        "Faz as 19 perguntas com resposta conhecida às duas equipes e mede acertos e invenções. "
-                        "Precisa do Docker Desktop e do modelo local; demora alguns minutos.", "IA"),
+                        "Faz as 23 perguntas com resposta conhecida às duas equipes e mede acertos e invenções. "
+                        "Usa o GPT-5.4 mini do Foundry se o .env tiver as variáveis AZURE_OPENAI_*; senão o qwen3 local.", "IA"),
 }
 # tarefas que dependem de um programa da máquina (no hub em Docker eles não existem: rode no terminal do PC)
 REQUER = {"azure": ("az", "a Azure CLI (az login)"), "agendador": ("az", "a Azure CLI (az login)"),
-          "avaliar_agentes": ("docker", "o Docker Desktop com o modelo local")}
+          "avaliar_agentes": ("docker", "o Docker Agent (Docker Desktop ou o programa avulso)")}
 
 
 def falta(tarefa):

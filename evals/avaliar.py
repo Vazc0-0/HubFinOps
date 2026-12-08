@@ -5,7 +5,10 @@ Mede duas coisas, separadas de propósito:
   * INVENÇÃO — a resposta cita recurso ou valor em R$ que NÃO saiu das ferramentas (alucinação).
 
 Uso (na raiz do projeto, com o Docker Desktop aberto):
-  python evals/avaliar.py                                   # modelo do YAML (qwen3 local)
+  python evals/avaliar.py                                   # modelo do YAML: GPT-5.4 mini no Foundry se o .env tiver
+                                                            # AZURE_OPENAI_*; senão o qwen3 local
+  python evals/avaliar.py --modelo foundry                  # força o Foundry (deployment de AZURE_OPENAI_DEPLOYMENT)
+  python evals/avaliar.py --modelo local                    # força o qwen3 local, mesmo com as variáveis do Foundry
   python evals/avaliar.py --modelo dmr/ai/gemma3            # compara com outro modelo (docker model pull antes)
   python evals/avaliar.py --so finops --repetir 3           # só uma equipe, 3 vezes cada pergunta
   python evals/avaliar.py --corrigir respostas.json         # só corrige respostas já salvas (sem rodar modelo)
@@ -202,12 +205,57 @@ def corrigir(caso, resposta, universo):
 
 
 # ------------------------------------------------------------------ rodar os agentes
-def yaml_com_permissoes(equipe, pasta, modelo_dmr=None, contexto=None):
+FOUNDRY_VARS = ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_DEPLOYMENT")
+
+
+def le_env_do_projeto():
+    """Lê as variáveis AZURE_OPENAI_* do .env do projeto (fora do Git), sem sobrescrever as que já existem.
+    O Docker Agent herda o ambiente deste processo; no terminal, use docker agent run --env-from-file .env."""
+    arq = ROOT / ".env"
+    if not arq.exists():
+        return
+    for linha in arq.read_text(encoding="utf-8").splitlines():
+        chave, _, valor = linha.strip().partition("=")
+        if chave in FOUNDRY_VARS and valor.strip() and not os.environ.get(chave):
+            os.environ[chave] = valor.strip().strip('"').strip("'")
+
+
+def foundry_configurado():
+    return all(os.environ.get(v) for v in FOUNDRY_VARS)
+
+
+def modelo_escolhido(opcao):
+    """Qual modelo do YAML a rodada usa: 'foundry', 'local' ou None (outro provedor pelo --model)."""
+    if opcao in ("foundry", "local"):
+        return opcao
+    if opcao and opcao.startswith("dmr/"):
+        return "local"
+    if opcao:
+        return None
+    return "foundry" if foundry_configurado() else "local"
+
+
+def nome_da_rodada(opcao):
+    escolhido = modelo_escolhido(opcao)
+    if escolhido == "foundry":
+        return f"foundry/{os.environ.get('AZURE_OPENAI_DEPLOYMENT', '?')}" + ("" if opcao else " (YAML)")
+    if opcao and opcao.startswith("dmr/"):
+        return opcao
+    if escolhido == "local":
+        return "dmr/ai/qwen3" + ("" if opcao else " (YAML)")
+    return opcao
+
+
+def yaml_com_permissoes(equipe, pasta, modelo_dmr=None, contexto=None, fixo=None):
     """Cópia do YAML da equipe com uma lista 'permissions.allow' (doc oficial: configuration/permissions):
     com --safety restricted, só essas ferramentas rodam sem perguntar.
     Para outro modelo local (dmr), troca só o nome do modelo no YAML: assim ficam as mesmas opções
     (tamanho de contexto, max_tokens) e a comparação é justa. O original em agents/ não é alterado."""
     original = EQUIPES[equipe].read_text(encoding="utf-8")
+    if fixo:  # deixa a escolha explícita em vez do first_available (foundry ou local)
+        original, n = re.subn(r"(?m)^(    model: )principal$", lambda m: m.group(1) + fixo, original)
+        if not n:
+            raise SystemExit(f"RESULTADO: ERRO — não achei 'model: principal' em {EQUIPES[equipe].name}")
     if modelo_dmr:
         original, n = re.subn(r"(?m)^(\s+provider: dmr\n\s+model: ).*$", lambda m: m.group(1) + modelo_dmr, original)
         if n != 1:
@@ -222,7 +270,7 @@ def yaml_com_permissoes(equipe, pasta, modelo_dmr=None, contexto=None):
 
 def perguntar(cfg, pergunta, modelo, limite_s):
     cmd = ["docker", "agent", "run", "--exec", "--last", "--safety", os.environ.get("AVALIAR_SEGURANCA", "restricted")]
-    if modelo and not modelo.startswith("dmr/"):  # modelo de outro provedor: --model (doc: CLI reference)
+    if modelo and not modelo.startswith("dmr/") and modelo not in ("foundry", "local"):  # outro provedor: --model
         cmd += ["--model", modelo]
     cmd += [str(cfg), pergunta]
     t0 = time.time()
@@ -338,7 +386,7 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--modelo", help="modelo no formato do --model do Docker Agent, ex.: dmr/ai/gemma3 (padrão: o do YAML)")
+    ap.add_argument("--modelo", help="foundry, local, ou o formato do --model do Docker Agent, ex.: dmr/ai/gemma3 (padrão: o do YAML)")
     ap.add_argument("--so", choices=sorted(EQUIPES), help="só uma equipe")
     ap.add_argument("--caso", help="só um caso (id)")
     ap.add_argument("--repetir", type=int, default=1, help="quantas vezes cada pergunta (modelos variam entre rodadas)")
@@ -367,19 +415,26 @@ def main(argv=None):
         print("RESULTADO: AVALIAÇÃO CONCLUÍDA")
         return 0
 
+    le_env_do_projeto()
     problema = confere_docker_agent()
     if problema:
         print(f"RESULTADO: ERRO — {problema}")
         return 1
-    dmr_modelo = a.modelo[len("dmr/"):] if a.modelo and a.modelo.startswith("dmr/") else (None if a.modelo else "ai/qwen3")
+    escolhido = modelo_escolhido(a.modelo)
+    if escolhido == "foundry" and not foundry_configurado():
+        falta = [v for v in FOUNDRY_VARS if not os.environ.get(v)]
+        print(f"RESULTADO: ERRO — faltam as variáveis do Foundry: {', '.join(falta)} (veja docs/foundry.md)")
+        return 1
+    dmr_modelo = a.modelo[len("dmr/"):] if a.modelo and a.modelo.startswith("dmr/") else ("ai/qwen3" if escolhido == "local" else None)
     if dmr_modelo and not baixa_modelo(dmr_modelo):
         print(f"RESULTADO: ERRO — não consegui baixar {dmr_modelo} (o Docker Model Runner está ativado?)")
         return 1
-    modelo = a.modelo or "padrão do YAML (dmr/ai/qwen3)"
-    print(f"Avaliando {len(casos)} pergunta(s) × {a.repetir} com {modelo}. Cada resposta pode levar alguns minutos no modelo local.\n")
+    modelo = nome_da_rodada(a.modelo)
+    print(f"Avaliando {len(casos)} pergunta(s) × {a.repetir} com {modelo}."
+          + (" Cada resposta pode levar alguns minutos no modelo local." if escolhido == "local" else "") + "\n")
     with tempfile.TemporaryDirectory() as tmp:
         dmr = a.modelo[len("dmr/"):] if a.modelo and a.modelo.startswith("dmr/") else None
-        cfgs = {e: yaml_com_permissoes(e, tmp, dmr, a.contexto) for e in EQUIPES}
+        cfgs = {e: yaml_com_permissoes(e, tmp, dmr, a.contexto, escolhido) for e in EQUIPES}
         for i, c in enumerate(casos * a.repetir, 1):
             resposta, erro, codigo, dur = perguntar(cfgs[c["equipe"]], c["pergunta"], a.modelo, a.limite)
             r = corrigir(c, resposta, universo)
@@ -394,7 +449,7 @@ def main(argv=None):
             if codigo != 0 and erro:
                 print(f"      erro do docker agent: {erro.splitlines()[-1][:200]}")
 
-    rodada = {"quando": datetime.now().isoformat(timespec="seconds"), "modelo": a.modelo or "dmr/ai/qwen3 (YAML)",
+    rodada = {"quando": datetime.now().isoformat(timespec="seconds"), "modelo": nome_da_rodada(a.modelo),
               "resumo": resumo(resultados), "resultados": resultados}
     arq = grava(rodada)
     r = rodada["resumo"]

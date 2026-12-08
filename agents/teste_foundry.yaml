@@ -1,0 +1,35 @@
+# Teste rápido do GPT-5.4 mini no Microsoft Foundry (veja docs/foundry.md).
+# Confere 3 coisas: o modelo responde, chama uma ferramenta e usa o resultado dela.
+# Rodar da RAIZ do projeto, com o .env preenchido (AZURE_OPENAI_BASE_URL, AZURE_OPENAI_DEPLOYMENT, AZURE_OPENAI_API_KEY):
+#   docker agent run --env-from-file .env --exec agents/teste_foundry.yaml "Qual foi o custo total do último mês?"
+# Deu certo se a resposta trouxer R$ 4.762,83 (outubro nos dados de demonstração) e "Ferramenta usada: resumo_custos".
+
+models:
+  gpt:
+    provider: openai
+    model: ${env.AZURE_OPENAI_DEPLOYMENT}
+    base_url: ${env.AZURE_OPENAI_BASE_URL}
+    token_key: AZURE_OPENAI_API_KEY
+    max_tokens: 2048
+    thinking_budget: low
+
+agents:
+  root:
+    model: gpt
+    description: Agente de teste do modelo no Foundry
+    instruction: |
+      Responda em português, em no máximo 3 linhas.
+      Para qualquer pergunta sobre custos, chame a ferramenta resumo_custos e use só os números que ela devolver.
+      Termine com a linha: "Ferramenta usada: <nome>" (ou "Ferramenta usada: nenhuma").
+    toolsets:
+      - type: script
+        shell:
+          resumo_custos:
+            cmd: python tools/cost_query.py resumo
+            env:
+              PYTHONIOENCODING: utf-8
+            description: Custo por mês, por resource group e top 5 recursos (dados sintéticos do piloto).
+
+permissions:
+  allow:
+    - "resumo_custos"
