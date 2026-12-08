@@ -1,5 +1,5 @@
 # Grafana da nuvem (Azure Container Apps): a mesma versão do compose, com a fonte de dados, os alertas e os painéis
 # dentro da imagem (no PC eles vêm por volume). Senhas por variável de ambiente (segredos do Container App).
-FROM grafana/grafana:13.3.1
+FROM grafana/grafana:13.3.2
 COPY grafana/provisioning /etc/grafana/provisioning
 COPY grafana/dashboards /var/lib/grafana/dashboards
