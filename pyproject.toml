@@ -31,4 +31,6 @@ ignore = [
 "data/tenants/gerar_tenants.py" = ["E501"]  # tabela de recursos fictícios, uma linha por recurso
 
 [tool.ruff.lint.isort]
-known-first-party = ["agendador", "finops_tenants", "preparar_ambiente", "cost_query", "doc_logicapp", "logicapp_parser", "historico", "rodar", "receptor_chamados", "carregar_grafana"]
+known-first-party = ["agendador", "finops_tenants", "preparar_ambiente", "cost_query", "doc_logicapp", "logicapp_parser", "historico", "rodar", "receptor_chamados", "carregar_grafana",
+                     "azure_token", "azure_logicapp", "coletar_azure", "grafana_finops", "catalogo_logicapps", "comparar_logicapp",
+                     "hub_nuvem", "servir_agentes", "hub"]

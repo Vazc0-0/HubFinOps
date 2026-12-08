@@ -1,0 +1,263 @@
+# Alertas do Hub FinOps. Ficam SÓ no Grafana (lista de alertas do painel "Subscrição: custos e alertas"):
+# não há ponto de contato configurado, então nenhum chamado ou e-mail é enviado. Chamados: etapa futura (Jira);
+# o caminho antigo alerta -> receptor -> chamado está guardado em grafana/chamados/.
+# Os números que os alertas leem são calculados em código e carregados por tools/carregar_grafana.py.
+# Formato oficial de provisionamento por arquivo:
+# https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: Subscricao - alertas do painel
+    folder: Hub FinOps
+    interval: 1m
+    rules:
+      - uid: sub-previsao-acima-orcamento
+        title: Previsão acima do orçamento
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # previsão e orçamento calculados em código (tools/grafana_finops.py -> finops_tenants.py)
+              rawSql: "SELECT assinatura, pct_orcamento::float AS pct FROM finops_assinatura WHERE orcamento > 0"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [100]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: previsao_acima_orcamento, severidade: alta}
+        annotations:
+          summary: "A subscrição vai fechar o mês acima do orçamento"
+          description: "A previsão da subscrição {{ $labels.assinatura }} é {{ printf \"%.1f\" $values.A.Value }}% do orçamento."
+
+      - uid: sub-gasto-80
+        title: Gasto acima de 80% do orçamento
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: "SELECT assinatura, (100 * gasto_mes / orcamento)::float AS pct FROM finops_assinatura WHERE orcamento > 0"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [80]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: gasto_80_orcamento, severidade: media}
+        annotations:
+          summary: "O gasto do mês já passou de 80% do orçamento"
+          description: "A subscrição {{ $labels.assinatura }} já gastou {{ printf \"%.1f\" $values.A.Value }}% do orçamento do mês."
+
+      - uid: sub-pico-custo
+        title: Pico de custo
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # picos calculados em código: média dos últimos 7 dias × média do mês anterior (ou recurso novo)
+              rawSql: "SELECT assinatura, recurso, impacto_mensal::float AS impacto FROM finops_picos"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: pico_custo, severidade: alta}
+        annotations:
+          summary: "Recurso novo ou com custo mais de 50% acima do mês anterior"
+          description: "O recurso {{ $labels.recurso }} ({{ $labels.assinatura }}) aumenta o custo em R$ {{ printf \"%.2f\" $values.A.Value }} por mês."
+
+      - uid: sub-logicapp-critica
+        title: Logic App crítica
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # situação do catálogo (tools/catalogo_logicapps.py): falhas >= 10%, conexão com erro ou parada
+              rawSql: "SELECT logic_app, (CASE WHEN situacao = 'Crítico' THEN 1 ELSE 0 END)::float AS critica FROM logicapps_situacao"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: logicapp_critica, severidade: alta}
+        annotations:
+          summary: "Logic App com falhas, conexão com erro ou parada"
+          description: "A Logic App {{ $labels.logic_app }} está crítica no catálogo de automações."
+
+      - uid: sub-recurso-sem-dono
+        title: Recurso sem dono
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: "SELECT assinatura, recurso, custo_30d::float AS custo FROM finops_sem_dono"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: recurso_sem_dono, severidade: media}
+        annotations:
+          summary: "Recurso com custo e sem as tags de dono e centro de custo"
+          description: "O recurso {{ $labels.recurso }} ({{ $labels.assinatura }}) custou R$ {{ printf \"%.2f\" $values.A.Value }} nos últimos 30 dias sem dono."
+
+  - orgId: 1
+    name: Operacao do piloto
+    folder: Hub FinOps
+    interval: 1m
+    rules:
+      - uid: piloto-logicapp-falha
+        title: Logic App com execucao que falhou
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # só as últimas 24 h: o Postgres agora guarda todas as execuções, e uma falha antiga não deve alertar para sempre
+              rawSql: "SELECT logic_app, (count(*) FILTER (WHERE status = 'Failed' AND inicio > now() - interval '24 hours'))::float AS falhas FROM azure_execucoes GROUP BY logic_app"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: logicapp_falha, severidade: alta}
+        annotations:
+          summary: "Execução com falha na Logic App"
+          description: "A Logic App {{ $labels.logic_app }} tem {{ printf \"%.0f\" $values.A.Value }} execução(ões) com falha nas últimas 24 h."
+
+      - uid: piloto-custo-divergente
+        title: Custo medido diferente do previsto
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: "SELECT logic_app, abs(medido_por_execucao - previsto_por_execucao)::float AS diferenca FROM azure_previsto WHERE medido_por_execucao IS NOT NULL"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [0.5]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: custo_divergente, severidade: media}
+        annotations:
+          summary: "Ações cobradas por execução diferentes da previsão"
+          description: "Na Logic App {{ $labels.logic_app }} o Azure mediu {{ printf \"%.1f\" $values.A.Value }} ação(ões) por execução a mais ou a menos do que o leitor previu."
+
+      - uid: piloto-sincronizacao-atrasada
+        title: Sincronizacao agendada atrasada
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: focus-pg
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # quantos intervalos do agendador se passaram desde a última sincronização (só quando há agendamento)
+              rawSql: "SELECT logic_app, (EXTRACT(EPOCH FROM now() - max(sincronizado_em)) / 3600 / max(a_cada_h))::float AS intervalos_sem_sincronizar FROM azure_sincronizacoes WHERE a_cada_h > 0 GROUP BY logic_app"
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource: {type: __expr__, uid: __expr__}
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {regra: sincronizacao_atrasada, severidade: media}
+        annotations:
+          summary: "A sincronização agendada com o Azure parou"
+          description: "A Logic App {{ $labels.logic_app }} está há {{ printf \"%.1f\" $values.A.Value }} intervalos do agendador sem sincronizar."

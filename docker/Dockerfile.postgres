@@ -1,0 +1,6 @@
+# Postgres da nuvem (Azure Container Apps): a mesma imagem oficial do compose, com os scripts de criação das tabelas
+# e o CSV de demonstração dentro da imagem (no PC eles vêm por volume). As senhas chegam por variável de ambiente
+# (segredos do Container App), nunca pela imagem.
+FROM postgres:19
+COPY grafana/postgres-init/ /docker-entrypoint-initdb.d/
+COPY data/focus_costs.csv /data/focus_costs.csv

@@ -117,8 +117,12 @@ Critério para usar o GPT na empresa: não piorar o qwen3 (**22/23 e 0 invençõ
 
 ## Depois, no Azure Container Apps
 
-- A chave vai como **secret** do Container App (ou referência ao Key Vault), exposta como `AZURE_OPENAI_API_KEY`.
-  Nunca na imagem nem no Git.
+Pronto em [`docs/nuvem.md`](nuvem.md): o `azure/nuvem/implantar.py` lê as três variáveis `AZURE_OPENAI_*` do `.env` e as
+passa ao app `agentes` (a API do Docker Agent que o hub usa na tela **Conversar**).
+
+- A chave vai como **secret** do Container App, exposta como `AZURE_OPENAI_API_KEY`. Nunca na imagem nem no Git.
+- No PC, a mesma conversa pelo hub: `docker compose --profile agentes up -d --build` (o container recebe só as três
+  variáveis do modelo, não as senhas do `.env`).
 - **Sem chave (Entra ID):** o Foundry aceita token do Entra com a função **Cognitive Services User**. A documentação do
   Docker Agent, porém, só descreve `token_key` (um valor fixo lido do ambiente), e o token do Entra expira. Até isso ser
   resolvido, o caminho documentado é a chave como secret.

@@ -1,10 +1,14 @@
 """Sincronização agendada: traz os dados do Azure e carrega no Grafana sozinho, a cada N horas.
 
-Cada rodada executa, em ordem, as tarefas "azure" (só leitura, via az login) e "grafana" (carrega no Postgres)
-de tools/rodar.py, com origem "agendador" no histórico. Como o Postgres agora guarda as execuções e as
+Cada rodada executa, em ordem, as tarefas de tools/rodar.py (origem "agendador" no histórico):
+  "coleta"  custos FOCUS e inventário reais (só se a coleta estiver configurada: PILOTO_TENANTS_DIR + COLETA_*)
+  "azure"   Logic App real (só leitura; pulada na nuvem ou com a coleta ligada se a Logic App não foi configurada)
+  "grafana" carrega no Postgres Como o Postgres agora guarda as execuções e as
 sincronizações sem apagar as antigas, o Grafana passa a mostrar a tendência ao longo dos dias.
 
-Roda no PC, não no container: precisa da Azure CLI com login (az login) e do docker compose no ar.
+No PC: precisa da Azure CLI com login (az login) e do docker compose no ar.
+Na nuvem: o Container Apps Job roda "python tools/agendador.py --uma-vez" no horário (cron), com a identidade
+gerenciada no lugar do az login (tools/azure_token.py) e sem nenhuma senha no código.
 
 Uso:
   python tools/agendador.py --uma-vez                 roda uma sincronização agora
@@ -32,7 +36,25 @@ ROOT = historico.ROOT
 ESTADO = Path(os.environ.get("PILOTO_AGENDADOR_ESTADO", ROOT / "relatorios" / "agendador.json"))
 LOG = ROOT / "relatorios" / "agendador.log"
 NOME_TAREFA = r"Piloto Agentes IA\Sincronizar Azure"
-SEQUENCIA = ["azure", "grafana"]
+SEQUENCIA = ["azure", "grafana"]  # padrão no PC; a sequência real de cada rodada vem de sequencia()
+
+
+def coleta_configurada():
+    return bool(os.environ.get("PILOTO_TENANTS_DIR") and os.environ.get("COLETA_CONTA"))
+
+
+def logicapp_configurada():
+    return (ROOT / "config" / "azure.json").exists() or all(
+        os.environ.get(v) for v in ("AZURE_ASSINATURA", "AZURE_GRUPO", "AZURE_LOGICAPP"))
+
+
+def sequencia():
+    """No PC, sem nada configurado: azure + grafana (como sempre foi). Com a coleta ligada ou na nuvem, a Logic App
+    só entra se estiver configurada; assim a carga no Grafana não deixa de acontecer por um passo que não se aplica."""
+    seq = ["coleta"] if coleta_configurada() else []
+    if logicapp_configurada() or not (seq or rodar.azure_token.identidade_gerenciada()):
+        seq.append("azure")
+    return seq + ["grafana"]
 
 
 def ler_estado():
@@ -54,14 +76,14 @@ def grava_estado(**mudancas):
 
 def uma_rodada(a_cada_h=None):
     """Sincroniza com o Azure e carrega no Grafana. Para no primeiro passo que falhar (não carrega dado velho)."""
-    resultados = []
-    for t in SEQUENCIA:
+    resultados, seq = [], sequencia()
+    for t in seq:
         _, ok, resumo = rodar.rodar(t, origem="agendador")
         resultados.append({"tarefa": t, "ok": ok, "resumo": resumo})
         print(f"  {'OK    ' if ok else 'FALHOU'} {rodar.TAREFAS[t][0]}: {resumo}", flush=True)
         if not ok:
             break
-    ok = all(r["ok"] for r in resultados) and len(resultados) == len(SEQUENCIA)
+    ok = all(r["ok"] for r in resultados) and len(resultados) == len(seq)
     estado = {"ultima_rodada": historico.agora(), "ultimo_resultado": "ok" if ok else "falhou", "passos": resultados}
     if a_cada_h:
         estado["a_cada_h"] = a_cada_h

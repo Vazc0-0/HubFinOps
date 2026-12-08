@@ -1,4 +1,4 @@
-"""Leva para o Postgres do Grafana os dados reais do Azure, o histórico do piloto e os chamados.
+"""Leva para o Postgres do Grafana os dados reais do Azure, o histórico do piloto, os chamados e o painel da subscrição.
 
 Fontes (arquivos que os outros scripts já geram):
   relatorios/azure/<logic-app>-execucoes.json  -> tabela azure_execucoes
@@ -6,7 +6,8 @@ Fontes (arquivos que os outros scripts já geram):
   relatorios/azure/precos_logicapps.json       -> tabela azure_precos
   logicapps/reais/<logic-app>.json             -> tabela azure_previsto (estimativa do leitor x medido)
   relatorios/historico.jsonl                   -> tabela historico
-  chamados/*.json                              -> tabela chamados
+  chamados/*.json                              -> tabela chamados (desligados até o Jira: normalmente vazia)
+  dados FinOps e catálogo (tools/grafana_finops.py) -> tabelas finops_* e logicapps_situacao (painel da subscrição)
 
 Histórico: execuções e métricas do Azure são ACUMULADAS (a API só devolve as últimas execuções; o Postgres
 guarda todas as que já viu) e cada sincronização vira uma linha em azure_sincronizacoes, com o intervalo do
@@ -211,6 +212,12 @@ def montar_sql(simular_falha=False, limpar_simulacao=False):
                    "regra": c["regra"], "alvo": c["alvo"], "status": c["status"], "resolvido_em": c.get("resolvido_em")})
     sql.append(insert("chamados", ch))
     resumo["chamados"] = len(ch)
+
+    # painel da subscrição: custos, previsão × orçamento, economia e situação das Logic Apps (tools/grafana_finops.py)
+    import grafana_finops  # noqa: E402
+    sql_fin, res_fin = grafana_finops.montar_sql(insert)
+    sql.append(sql_fin)
+    resumo.update(res_fin)
 
     sql += ["GRANT SELECT ON azure_execucoes, azure_metricas, azure_precos, azure_previsto, azure_sincronizacoes, historico, chamados "
             "TO grafana_reader;", "COMMIT;"]

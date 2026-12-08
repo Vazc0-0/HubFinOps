@@ -1,15 +1,19 @@
-# Ambiente local do piloto: Postgres (dados) + Grafana (painéis e alertas) + receptor de alertas (chamados) + hub.
-# Primeira vez:   python tools/preparar_ambiente.py      (cria o .env com o segredo que assina os alertas)
+# Ambiente local do piloto: Postgres (dados) + Grafana (painéis e alertas) + hub.
+# Primeira vez:   python tools/preparar_ambiente.py      (cria o .env com senhas aleatórias, fora do Git)
 # Subir:          docker compose up -d --build
-#   Hub ................ http://localhost:8090  (executar tarefas, histórico, resultados, chamados e Grafana)
-#   Grafana ............ http://localhost:3000  (admin / admin; visitantes veem os painéis sem login, só leitura)
-#   Receptor de alertas  http://localhost:8088  (só aceita alertas assinados pelo Grafana; abre chamados em chamados/)
-# As portas só abrem nesta máquina (127.0.0.1): ninguém na rede alcança o hub, o Grafana ou o receptor.
-# Recarregar os dados de custo após gerar um CSV novo:  docker compose down -v && docker compose up -d
+#   Hub ................ http://localhost:8090  (painel FinOps, operação, catálogo, documentos e Grafana)
+#   Grafana ............ http://localhost:3000  (usuário admin, senha GRAFANA_ADMIN_SENHA do .env; visitantes veem
+#                                                os painéis sem login, só leitura, só nesta máquina)
+# Os alertas ficam só no Grafana (painel "Subscrição: custos e alertas"); nenhum chamado é aberto.
+# Chamados (desligados até o Jira): docker compose --profile chamados up -d   (sobe também o receptor de alertas)
+# Conversar com os agentes pelo hub (API do Docker Agent, usa o GPT do Foundry das variáveis AZURE_OPENAI_* do .env):
+#                 docker compose --profile agentes up -d --build
+# As portas só abrem nesta máquina (127.0.0.1): ninguém na rede alcança os serviços.
+# Recarregar os dados de custo após gerar um CSV novo (ou depois de trocar as senhas):
+#   docker compose down -v && docker compose up -d
 x-fuso: &fuso
   TZ: ${TZ:-America/Sao_Paulo}   # horários do histórico e dos chamados no fuso local
-x-segredo: &segredo
-  PILOTO_WEBHOOK_SEGREDO: ${PILOTO_WEBHOOK_SEGREDO:?rode antes - python tools/preparar_ambiente.py - para criar o .env}
+x-senha-pg: &senha-pg ${POSTGRES_SENHA:?rode antes - python tools/preparar_ambiente.py - para criar o .env}
 
 services:
   postgres:
@@ -17,7 +21,8 @@ services:
     environment:
       POSTGRES_DB: finops
       POSTGRES_USER: finops_admin
-      POSTGRES_PASSWORD: finops_admin_demo   # só para a demo local, nunca usar em ambiente real
+      POSTGRES_PASSWORD: *senha-pg             # gerada por tools/preparar_ambiente.py (.env fora do Git)
+      GRAFANA_LEITOR_SENHA: ${GRAFANA_LEITOR_SENHA:?rode antes - python tools/preparar_ambiente.py}
     volumes:
       - ./data:/data:ro
       - ./grafana/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -35,15 +40,13 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      <<: *segredo   # assina os alertas (hmacConfig do contact point em grafana/provisioning/alerting)
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_SENHA:?rode antes - python tools/preparar_ambiente.py}
+      GRAFANA_LEITOR_SENHA: ${GRAFANA_LEITOR_SENHA:?rode antes - python tools/preparar_ambiente.py}   # datasource (provisioning)
       # o hub mostra os painéis dentro da página: permite incorporar e ver sem login (somente leitura, só nesta máquina)
       GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      # endereço do receptor usado pelo contact point dos alertas (grafana/provisioning/alerting)
-      RECEPTOR_URL: http://receptor:8088/alerta
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -52,15 +55,20 @@ services:
       interval: 5s
       retries: 20
 
+  # Chamados: desligados até a integração com o Jira. Só sobe com --profile chamados; o contact point que o
+  # chama está em grafana/chamados/ (fora do provisionamento padrão). O código fica guardado e testado.
   receptor:
+    profiles: [chamados]
     image: piloto-python:local
     build:
       context: .
       dockerfile: docker/Dockerfile
+    user: root            # no PC a pasta do projeto é montada em /app (na nuvem a imagem roda como 10001)
     working_dir: /app
     command: ["python", "tools/receptor_chamados.py", "--porta", "8088"]
     environment:
-      <<: [*segredo, *fuso]
+      <<: *fuso
+      PILOTO_WEBHOOK_SEGREDO: ${PILOTO_WEBHOOK_SEGREDO:-}   # sem ele (16+ caracteres) o receptor não sobe
       PYTHONIOENCODING: utf-8
       PYTHONUNBUFFERED: "1"
     ports:
@@ -77,12 +85,11 @@ services:
     build:                       # sem isto o compose tenta baixar piloto-python:local do Docker Hub
       context: .
       dockerfile: docker/Dockerfile
+    user: root            # no PC a pasta do projeto é montada em /app (na nuvem a imagem roda como 10001)
     working_dir: /app
     command: ["python", "tools/hub.py", "--sem-abrir"]
     depends_on:
       grafana:
-        condition: service_healthy
-      receptor:
         condition: service_healthy
     environment:
       <<: *fuso
@@ -91,16 +98,39 @@ services:
       HUB_HOST: 0.0.0.0                       # dentro do container; a porta publicada continua só em 127.0.0.1
       GRAFANA_URL: http://grafana:3000         # o hub consulta o Grafana pela rede interna do compose
       GRAFANA_URL_NAVEGADOR: http://localhost:3000   # a página no navegador mostra os painéis por aqui
-      RECEPTOR_URL_HUB: http://receptor:8088
+      RECEPTOR_URL_HUB: ${RECEPTOR_URL_HUB:-}   # vazio = chamados desligados; com --profile chamados: http://receptor:8088
       # tarefa "Carregar dados no Grafana": psql do container do hub falando com o Postgres
       PILOTO_PSQL: psql -h postgres -U finops_admin -d finops
-      PGPASSWORD: finops_admin_demo
+      PGPASSWORD: *senha-pg
+      # conversa com os agentes (só funciona com --profile agentes; sem ele a tela mostra como ligar)
+      AGENTES_URL: http://agentes:8080
+      AGENTES_TOKEN: ${AGENTES_TOKEN:-}
     ports:
       - "127.0.0.1:8090:8090"
     volumes:
       - ./:/app
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/api/estado', timeout=5)"]
+      interval: 5s
+      retries: 20
+
+  # Equipes de agentes como API (docker agent serve api): só com --profile agentes. Sem porta publicada: só o hub
+  # fala com ela, pela rede interna do compose, com o token AGENTES_TOKEN (obrigatório fora do localhost).
+  agentes:
+    profiles: [agentes]
+    image: piloto-agentes:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.agentes
+    environment:
+      <<: *fuso
+      AGENTES_TOKEN: ${AGENTES_TOKEN:?rode antes - python tools/preparar_ambiente.py}
+      # só as três variáveis do modelo; vazias = os YAMLs tentam o modelo local
+      AZURE_OPENAI_BASE_URL: ${AZURE_OPENAI_BASE_URL:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 3)"]
       interval: 5s
       retries: 20
 

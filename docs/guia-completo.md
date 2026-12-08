@@ -37,11 +37,11 @@ Todos os comandos rodam **na raiz do projeto**.
 python data/generate_costs.py
 python tests/validar_gabarito.py        # deve terminar com "RESULTADO: PASSOU"
 
-# 2. Grafana + Postgres + receptor + hub
-python tools/preparar_ambiente.py       # só na primeira vez: cria o .env com o segredo dos alertas
+# 2. Grafana + Postgres + hub
+python tools/preparar_ambiente.py       # só na primeira vez: cria o .env com senhas aleatórias (fora do Git)
 docker compose up -d --build
-#    -> http://localhost:3000  (admin / admin)
-#    -> Dashboards > Piloto Agentes de IA > "FinOps - Custos Azure (dados sintéticos)"
+#    -> http://localhost:3000  (admin, senha GRAFANA_ADMIN_SENHA do .env)
+#    -> Dashboards > Piloto Agentes de IA > "Subscrição: custos e alertas"
 
 # 3. Modelo local
 docker model pull ai/qwen3
@@ -148,14 +148,16 @@ ferramenta `catalogo_automacoes` para responder "o que está falhando", "quem é
 ## Hub (tudo numa página)
 
 ```bash
-python tools/preparar_ambiente.py    # só na primeira vez: cria o .env com o segredo que assina os alertas
-docker compose up -d --build         # Postgres + Grafana + receptor + hub (http://localhost:8090)
-python tools/carregar_grafana.py     # leva Azure, preços, histórico e chamados para o Grafana (ou pelo hub)
+python tools/preparar_ambiente.py    # só na primeira vez: cria o .env com senhas aleatórias (fora do Git)
+docker compose up -d --build         # Postgres + Grafana + hub (http://localhost:8090)
+python tools/carregar_grafana.py     # leva FinOps da subscrição, Azure, preços e histórico para o Grafana (ou pelo hub)
+docker compose --profile agentes up -d --build   # opcional: conversa com os agentes no hub (API do Docker Agent)
 ```
 
 O hub mostra, numa página só: o último resultado de cada parte, botões para rodar cada tarefa com o log ao vivo,
 o histórico de tudo o que já rodou (hub, terminal, hooks dos agentes e alertas), os resultados (Logic App real,
-FinOps, documentação), os chamados abertos pelos alertas, os painéis do Grafana, os métodos de teste e os documentos.
+FinOps, documentação), a conversa com os agentes, os painéis do Grafana, os métodos de teste e os documentos.
+Os chamados estão desligados até a integração com o Jira: os alertas ficam só no Grafana.
 As mesmas tarefas rodam pelo terminal: `python tools/rodar.py tudo` (ou `testes`, `azure`, `grafana`...).
 No container, "Sincronizar com o Azure" e "Avaliação dos agentes" aparecem como **Só no PC** (precisam do `az` e do
 Docker do PC). Fora do Docker, `python tools/hub.py` continua funcionando como antes.
@@ -163,13 +165,19 @@ Docker do PC). Fora do Docker, `python tools/hub.py` continua funcionando como a
 | Arquivo | O que é |
 |---|---|
 | `tools/hub.py`, `tools/hub_painel.html`, `tools/hub_pagina.html`, `tools/hub_documento.html` | O hub (porta só em 127.0.0.1; só executa pedidos da própria página). `/` = painel FinOps (escuro/claro, dados de `/api/finops`); `/ambiente/<producao|desenvolvimento|integracao>` = página de um tenant, que só recebe os dados dele (`/api/finops?ambiente=…`); `/operacao` = execuções, histórico, chamados, Grafana e documentos |
-| `docker/Dockerfile` | Imagem do hub e do receptor: Python + `psql` + fusos horários |
-| `tools/preparar_ambiente.py` | Cria o `.env` com o segredo que assina os alertas (`.env.example` mostra o formato) |
+| `tools/hub_nuvem.py` | Partes do hub para a nuvem: endereços permitidos, job de sincronização, Grafana atrás do hub (`/grafana`) e conversa com os agentes |
+| `tools/servir_agentes.py`, `docker/Dockerfile.agentes` | As equipes como API (`docker agent serve api`, com token e só as ferramentas liberadas) |
+| `docker/Dockerfile` | Imagem do hub, do job e do receptor: Python + `psql` + fusos horários (na nuvem, sem root) |
+| `tools/preparar_ambiente.py` | Cria o `.env` com as senhas do Postgres e do Grafana e o token dos agentes (`.env.example` mostra o formato) |
 | `tools/rodar.py` | Roda as tarefas e grava log + histórico |
 | `tools/historico.py` | Histórico único em `relatorios/historico.jsonl` (logs em `relatorios/execucoes/`) |
 | `tools/carregar_grafana.py` | Carrega no Postgres: execuções e métricas do Azure, preços, previsto × medido, histórico, chamados |
 | `grafana/dashboards/piloto-operacao.json` | Painel "Logic App real e operação do piloto" (gerado por `grafana/build_dashboard_operacao.py`) |
-| `grafana/provisioning/alerting/piloto-alertas.yaml` | 4 alertas: recurso sem dono, Logic App com falha (últimas 24 h), custo medido ≠ previsto, sincronização agendada atrasada |
+| `grafana/dashboards/subscricao.json` | Painel "Subscrição: custos e alertas" (gerado por `grafana/build_dashboard_subscricao.py`; dados de `tools/grafana_finops.py`) |
+| `grafana/provisioning/alerting/alertas.yaml` | 8 alertas, só no Grafana: previsão acima do orçamento, gasto acima de 80%, pico de custo, Logic App crítica, recurso sem dono, Logic App real com falha, custo medido ≠ previsto, sincronização atrasada |
+| `grafana/chamados/contato-receptor.yaml` | O contact point e a política que mandavam os alertas para o receptor (para religar os chamados) |
+| `tools/coletar_azure.py`, `tools/azure_token.py` | Coleta de dados reais (exportação FOCUS, Resource Graph, Azure Monitor) com identidade gerenciada ou `az login` |
+| `azure/nuvem/` | Template Bicep e script de implantação no Azure Container Apps ([docs/nuvem.md](nuvem.md)) |
 | `tools/finops_tenants.py` | FinOps por ambiente (um tenant por ambiente: produção, desenvolvimento, integração), sempre isolado: previsão × orçamento e causa do estouro (inclusive recurso novo), VM de não produção ligada 24x7, custo fora de produção por app, showback, oportunidades de economia com evidência, economia realizada medida e relatório executivo (`relatorios/executivo/`) |
 | `data/tenants/` | 3 ambientes fictícios (um tenant cada): custo FOCUS com `x_TenantId`, inventário no formato do Resource Graph, orçamentos, ações implementadas e o gabarito (`gerar_tenants.py`) |
 | `tests/testar_finops_tenants.py` | Confere tudo com o gabarito, o isolamento entre ambientes e mudanças nos dados |
@@ -178,11 +186,11 @@ Docker do PC). Fora do Docker, `python tools/hub.py` continua funcionando como a
 | `logicapps/versoes/` | Versões anteriores (fictícias) usadas no exemplo da comparação |
 | `tools/agendador.py` | Sincronização agendada (Agendador de Tarefas do Windows): Azure → Grafana a cada N horas; `--instalar`, `--status`, `--remover` |
 | `tests/testar_agendador.py` | Testa o comando do `schtasks`, a rodada e o histórico no Postgres |
-| `tools/receptor_chamados.py` | Recebe os alertas do Grafana (webhook **assinado com HMAC-SHA256**) e abre chamados com diagnóstico em `chamados/` |
+| `tools/receptor_chamados.py` | (desligado até o Jira; `--profile chamados`) Recebe os alertas do Grafana (webhook **assinado com HMAC-SHA256**) e abre chamados com diagnóstico em `chamados/` |
 | `tests/testar_chamados.py` | Testa o receptor com alertas reais do Grafana (`tests/casos_chamados/`) e a assinatura (sem, errada, alterada, velha) |
 
 Para testar o alerta de falha sem quebrar a Logic App: `python tools/carregar_grafana.py --simular-falha`
-(abre um chamado em ~1 minuto) e depois `--limpar-simulacao` (o chamado é marcado como resolvido).
+(o alerta dispara no Grafana em ~1 minuto) e depois `--limpar-simulacao`.
 
 ## As anomalias plantadas (gabarito)
 

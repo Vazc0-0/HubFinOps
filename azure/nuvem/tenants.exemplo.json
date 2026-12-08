@@ -1,0 +1,29 @@
+[
+ {
+  "id": "producao",
+  "nome": "Produção",
+  "ambiente": "producao",
+  "apelidos": ["prod", "prd"],
+  "orcamento_mensal": 9000.0,
+  "assinaturas": {"prod": "nome-da-assinatura-de-producao"},
+  "ids_assinatura": ["00000000-0000-0000-0000-000000000000"]
+ },
+ {
+  "id": "desenvolvimento",
+  "nome": "Desenvolvimento",
+  "ambiente": "desenvolvimento",
+  "apelidos": ["dev"],
+  "orcamento_mensal": 3200.0,
+  "assinaturas": {"dev": "nome-da-assinatura-de-desenvolvimento"},
+  "ids_assinatura": ["00000000-0000-0000-0000-000000000000"]
+ },
+ {
+  "id": "integracao",
+  "nome": "Integração",
+  "ambiente": "integracao",
+  "apelidos": ["hml", "homologacao", "int"],
+  "orcamento_mensal": 3600.0,
+  "assinaturas": {"hml": "nome-da-assinatura-de-homologacao"},
+  "ids_assinatura": ["00000000-0000-0000-0000-000000000000"]
+ }
+]

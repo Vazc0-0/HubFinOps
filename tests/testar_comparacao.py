@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -161,7 +162,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 tmp = Path(tempfile.mkdtemp(prefix="versoes-"))
 az.ARM, az.SAIDA, az.CONFIG = f"http://127.0.0.1:{srv.server_address[1]}", tmp, tmp / "azure.json"
 az.CONFIG.write_text(json.dumps({"assinatura": "0000", "grupo": "rg-teste", "nome": "lgc-desvios-processo"}), encoding="utf-8")
-az._token["v"] = "token-falso"
+az.azure_token._cache[az.azure_token.ARM] = ("token-falso", time.time() + 3600)  # sem az login nos testes
 arqs = az.versoes()
 confere([json.loads(a.read_text(encoding="utf-8"))["version"] for a in arqs] == ["085003", "085002", "085001"],
         f"versões em ordem da mais nova para a mais antiga: {[a.name for a in arqs]}")

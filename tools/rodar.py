@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import azure_token  # noqa: E402
 import historico  # noqa: E402
 
 ROOT = historico.ROOT
@@ -49,6 +50,15 @@ TAREFAS = {
     "catalogo_teste": ("Teste do catálogo de automações", [PY, "tests/testar_catalogo.py"],
                        "Confere o catálogo com o gabarito escrito à mão (execuções, falhas, conexões, dono, quem chama quem), "
                        "casos de borda (parada, 10% de falhas) e a leitura do Azure com um Azure falso.", "Testes"),
+    "coleta_teste": ("Teste da coleta de dados reais", [PY, "tests/testar_coleta_azure.py"],
+                     "Exportação FOCUS (blob), Resource Graph e Azure Monitor FALSOS, com identidade gerenciada: o FinOps com "
+                     "os dados coletados tem que dar o mesmo resultado da demonstração.", "Testes"),
+    "hub_nuvem_teste": ("Teste do hub na nuvem", [PY, "tests/testar_hub_nuvem.py"],
+                        "Endereço permitido, job de sincronização, Grafana atrás do hub e conversa com os agentes "
+                        "(tudo falso e local; com o docker-agent instalado, também a API de verdade).", "Testes"),
+    "nuvem_teste": ("Validação da implantação na nuvem", [PY, "tests/validar_nuvem.py"],
+                    "Regras de segurança do azure/nuvem/main.bicep (só o hub público, ACR sem admin, função do job sem "
+                    "listSecrets, login do Entra ID), imagens sem root e simulação do implantar.py sem senha na tela.", "Testes"),
     "relatorio_finops": ("Relatório FinOps", [PY, "tools/gerar_relatorio.py"],
                          "Gera relatorios/relatorio-finops.md em código e valida contra os dados.", "Gerar"),
     "docs_logicapps": ("Documentação das Logic Apps", [PY, "tools/doc_logicapp.py", "gerar"],
@@ -63,7 +73,10 @@ TAREFAS = {
                          "Gerar"),
     "azure": ("Sincronizar com o Azure", [PY, "tools/azure_logicapp.py", "sincronizar"],
               "Só leitura: definição, execuções, métricas de cobrança, preços e operação (para o catálogo) da Logic App real. "
-              "Precisa de az login.", "Azure"),
+              "Precisa de az login (no PC) ou da identidade gerenciada (na nuvem).", "Azure"),
+    "coleta": ("Coletar custos e inventário reais", [PY, "tools/coletar_azure.py", "tudo"],
+               "Só leitura: exportação FOCUS do Cost Management (blob) e inventário do Resource Graph para a pasta "
+               "PILOTO_TENANTS_DIR (dados reais, fora do Git). Precisa da configuração COLETA_* (docs/nuvem.md).", "Azure"),
     "agendador": ("Sincronização agendada (uma rodada)", [PY, "tools/agendador.py", "--uma-vez"],
                   "Sincroniza com o Azure e carrega no Grafana, como o agendador faz a cada N horas. Para agendar: "
                   "python tools/agendador.py --instalar --a-cada 6 (Agendador de Tarefas do Windows).", "Azure"),
@@ -75,7 +88,8 @@ TAREFAS = {
                         "Usa o GPT-5.4 mini do Foundry se o .env tiver as variáveis AZURE_OPENAI_*; senão o qwen3 local.", "IA"),
 }
 # tarefas que dependem de um programa da máquina (no hub em Docker eles não existem: rode no terminal do PC)
-REQUER = {"azure": ("az", "a Azure CLI (az login)"), "agendador": ("az", "a Azure CLI (az login)"),
+REQUER = {"azure": ("az", "a Azure CLI (az login)"), "coleta": ("az", "a Azure CLI (az login)"),
+          "agendador": ("az", "a Azure CLI (az login)"),
           "avaliar_agentes": ("docker", "o Docker Agent (Docker Desktop ou o programa avulso)")}
 
 
@@ -84,7 +98,7 @@ def falta(tarefa):
     if tarefa not in REQUER:
         return None
     prog, nome = REQUER[tarefa]
-    if shutil.which(prog):
+    if shutil.which(prog) or (prog == "az" and azure_token.identidade_gerenciada()):
         return None
     cmd = " ".join("python" if c == PY else c for c in TAREFAS[tarefa][1])
     return f"Precisa de {nome}, que não existe aqui. Rode no terminal do PC: {cmd}"
@@ -92,7 +106,8 @@ def falta(tarefa):
 
 # o que roda sem Docker, sem Azure e sem modelo: é o que o GitHub Actions roda a cada push
 SEQUENCIA_CI = ["testes", "gabarito_finops", "chamados_teste", "avaliador_teste", "agendador_teste", "comparacao_teste",
-               "finops_tenants_teste", "paginas_hub_teste", "catalogo_teste", "relatorio_finops", "docs_logicapps",
+               "finops_tenants_teste", "paginas_hub_teste", "catalogo_teste", "coleta_teste", "hub_nuvem_teste",
+               "nuvem_teste", "relatorio_finops", "docs_logicapps",
                "comparar_versoes", "executivo_ambientes"]
 SEQUENCIA_TUDO = SEQUENCIA_CI + ["azure", "grafana"]
 SEQUENCIAS = {"tudo": SEQUENCIA_TUDO, "ci": SEQUENCIA_CI}
@@ -134,8 +149,9 @@ def rodar(tarefa, origem="terminal", ao_vivo=False):
     texto = "".join(saida)
     resumo = resultado_de(texto)
     ok = p.returncode == 0 and not re.search(r"\b(REPROVAD|FALHOU|DIVERG|ERRO:)", resumo, re.I)
+    log_txt = (log.relative_to(ROOT) if log.is_relative_to(ROOT) else log).as_posix()  # na nuvem fica em /dados
     historico.concluir(id_, "ok" if ok else "falhou", resumo, time.time() - t0,
-                       log=log.relative_to(ROOT).as_posix(), extra={"codigo_saida": p.returncode, "tarefa_id": tarefa})
+                       log=log_txt, extra={"codigo_saida": p.returncode, "tarefa_id": tarefa})
     return id_, ok, resumo
 
 

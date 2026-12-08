@@ -7,6 +7,7 @@ e medido por uma avaliação com gabarito.**
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Docker Agent](https://img.shields.io/badge/Docker_Agent-qwen3_local_ou_GPT--5.4_mini_(Foundry)-2496ED?logo=docker&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-13-F46800?logo=grafana&logoColor=white)
+![Azure Container Apps](https://img.shields.io/badge/Azure-Container_Apps-0078D4?logo=microsoftazure&logoColor=white)
 ![Azure Logic Apps](https://img.shields.io/badge/Azure-Logic_Apps-0078D4?logo=microsoftazure&logoColor=white)
 ![Avaliação](https://img.shields.io/badge/avaliação_qwen3-22%2F23_sem_invenção-1F8F5A)
 ![Leitor](https://img.shields.io/badge/leitor_de_Logic_Apps-451.916_verificações-1F8F5A)
@@ -51,8 +52,8 @@ dá para gerar tudo de novo.
 | **451.916** | verificações do leitor de Logic Apps, todas certas, com gabarito escrito à mão, exemplos oficiais e 2.000 fluxos aleatórios |
 | **R$ 2.311,32/mês** | de economia achada nos 3 ambientes fictícios (produção, desenvolvimento e integração), cada valor com evidência e conferido com gabarito, mais **R$ 153,27/mês já realizados e medidos** nos dados |
 | **15 × 15** | ações cobradas por execução: previstas só lendo o JSON × medidas pelo Azure Monitor na Logic App real |
-| **4** | verificações a cada `push` no GitHub, inclusive o ambiente Docker inteiro de ponta a ponta |
-| **1 comando** | para subir Postgres, Grafana, receptor de alertas e hub: `docker compose up -d --build` |
+| **5** | verificações a cada `push` no GitHub, inclusive o ambiente Docker inteiro de ponta a ponta e as imagens da nuvem |
+| **1 comando** | para subir Postgres, Grafana e hub no PC (`docker compose up -d --build`) e 1 para implantar no Azure Container Apps (`python azure/nuvem/implantar.py`) |
 
 ## O que tem aqui
 
@@ -66,8 +67,9 @@ dá para gerar tudo de novo.
 | **Avaliação dos agentes** | Perguntas com resposta conhecida feitas aos agentes; um corretor em código mede acerto e **invenção** e compara modelos. |
 | **Logic App real no Azure** | Uma Logic App de teste na minha conta de estudante, ligada **só para leitura** e sincronizada sozinha a cada 6 h. O custo previsto pelo leitor é conferido com o medido. |
 | **Comparação de versões** | O que mudou entre duas versões de uma Logic App: fluxo, custo previsto, riscos e pontos de atenção antes de publicar. |
-| **Grafana** | Painéis de custo e de operação (com histórico) e 4 alertas que viram **chamados com diagnóstico** (simulando um Jira). |
-| **Hub** | Página local em duas partes, com o mesmo visual, o mesmo modo claro/escuro e a mesma barra de ícones (um por página): o **painel FinOps** (página inicial, interativo, com os números de `/api/finops`, e uma página por tenant em `/ambiente/<ambiente>`) e a **operação** (`/operacao`): catálogo de automações, executar tarefas com log ao vivo, histórico, resultados, chamados, Grafana, métodos de teste e documentos. |
+| **Grafana** | Painel **da subscrição** (gasto, previsão × orçamento, custo por dia e por resource group, top 5, Logic Apps, onde economizar) e **alertas que ficam no próprio painel** (previsão acima do orçamento, gasto acima de 80%, pico de custo, Logic App crítica, recurso sem dono), mais o painel de operação. Chamados: desligados até a integração com o Jira. |
+| **Hub** | Página em duas partes, com o mesmo visual, o mesmo modo claro/escuro e a mesma barra de ícones (um por página): o **painel FinOps** (página inicial, interativo, com os números de `/api/finops`, e uma página por tenant em `/ambiente/<ambiente>`) e a **operação** (`/operacao`): catálogo de automações, executar tarefas com log ao vivo, **conversa com os agentes**, histórico, resultados, Grafana, métodos de teste e documentos. |
+| **Na nuvem** | Azure Container Apps: hub com login do Microsoft Entra ID, Grafana, agentes e Postgres internos, e um **job agendado** que coleta os **dados reais** (exportação FOCUS, Resource Graph, Azure Monitor) com **identidade gerenciada**, só leitura. Veja [docs/nuvem.md](docs/nuvem.md). |
 
 ## Por que assim: código calcula, IA explica
 
@@ -96,12 +98,12 @@ flowchart LR
     D[("Dados fictícios<br/>FOCUS + 3 tenants")]
     T["Ferramentas em Python<br/>tools/ (o código calcula)"]
     AG["Agendador do Windows<br/>a cada 6 h"]
-    ARQ[("Arquivos<br/>histórico, relatórios,<br/>docs, chamados/")]
+    ARQ[("Arquivos<br/>histórico, relatórios,<br/>docs")]
     subgraph DC["docker compose (portas só em 127.0.0.1)"]
       P[("Postgres<br/>histórico")]
-      G["Grafana 13<br/>painéis + 4 alertas"]
-      R["Receptor de alertas<br/>confere a assinatura"]
-      H["Hub · localhost:8090<br/>painel FinOps + operação"]
+      G["Grafana 13<br/>painel da subscrição<br/>+ alertas no painel"]
+      H["Hub · localhost:8090<br/>painel FinOps + operação<br/>+ conversa"]
+      API["Agentes como API<br/>(--profile agentes)"]
     end
   end
   AZ["Azure (só leitura)<br/>Logic App de teste"]
@@ -113,7 +115,7 @@ flowchart LR
   AG --> T
   T --> ARQ
   T -- "carregar_grafana" --> P --> G
-  G -- "webhook assinado (HMAC)" --> R -- "abre o chamado" --> ARQ
+  H -- "conversa (token)" --> API
   H -- "executa tarefas<br/>e calcula /api/finops" --> T
   H -- "lê" --> ARQ
   H -. "mostra os painéis" .-> G
@@ -121,17 +123,17 @@ flowchart LR
 
 ## Telas
 
-| Painel FinOps no modo claro | Painel de operação no Grafana |
+| Painel FinOps no modo claro | Grafana: custos e alertas da subscrição |
 |---|---|
-| ![Painel FinOps no modo claro](docs/img/hub-painel-claro.png) | ![Grafana](docs/img/grafana-operacao.png) |
+| ![Painel FinOps no modo claro](docs/img/hub-painel-claro.png) | ![Grafana: subscrição](docs/img/grafana-subscricao.png) |
 | **Página de um tenant (`/ambiente/desenvolvimento`)** | **Operação do hub (`/operacao`)** |
 | ![Página do tenant de desenvolvimento](docs/img/hub-painel-desenvolvimento.png) | ![Operação](docs/img/hub-visao-geral.png) |
 | **Hub em funcionamento** | |
 | ![Hub em funcionamento](docs/img/hub-demo.gif) | |
 | **Avaliação: comparação de modelos** | **Comparação de versões de uma Logic App** |
 | ![Avaliação](docs/img/avaliacao-resumo.png) | ![Comparação](docs/img/hub-comparacao.png) |
-| **Executar com log ao vivo** | **Chamados abertos pelos alertas** |
-| ![Executar](docs/img/hub-executar-log.png) | ![Chamados](docs/img/hub-chamados.png) |
+| **Executar com log ao vivo** | **Painel de operação no Grafana** |
+| ![Executar](docs/img/hub-executar-log.png) | ![Grafana: operação](docs/img/grafana-operacao.png) |
 | **Catálogo de automações** | |
 | ![Catálogo de automações](docs/img/hub-catalogo.png) | |
 
@@ -145,10 +147,11 @@ As ferramentas usam só a biblioteca padrão do Python: não há `pip install` p
 # 1. Todos os testes (não precisa de Docker)
 python tools/rodar.py ci
 
-# 2. Subir tudo: Postgres + Grafana + receptor de alertas + hub
-python tools/preparar_ambiente.py      # só na primeira vez: cria o .env com o segredo que assina os alertas
-docker compose up -d --build           # painel FinOps em http://localhost:8090 (operação em /operacao) · Grafana em http://localhost:3000 (admin / admin)
+# 2. Subir tudo: Postgres + Grafana + hub
+python tools/preparar_ambiente.py      # só na primeira vez: cria o .env com senhas aleatórias (fora do Git)
+docker compose up -d --build           # painel FinOps em http://localhost:8090 (operação em /operacao) · Grafana em http://localhost:3000 (admin, senha GRAFANA_ADMIN_SENHA do .env)
 python tools/carregar_grafana.py       # ou pelo hub: Executar → Carregar dados no Grafana
+docker compose --profile agentes up -d --build   # opcional: conversar com os agentes pelo hub (usa o GPT do Foundry do .env)
 
 # 3. Conversar com os agentes
 #    em casa (qwen3 local):
@@ -164,7 +167,8 @@ python evals/avaliar.py
 
 O hub também roda fora do Docker (`python tools/hub.py`) e todas as tarefas rodam pelo terminal (`python tools/rodar.py tudo`).
 No container, as tarefas que precisam de programas do PC (sincronizar com o Azure, que usa o `az login`, e a avaliação,
-que usa o Docker) aparecem como **Só no PC**, com o comando para rodar no terminal.
+que usa o Docker) aparecem como **Só no PC**, com o comando para rodar no terminal. Na nuvem, os botões do Azure iniciam o
+job de sincronização ([docs/nuvem.md](docs/nuvem.md)).
 
 ## Resultados
 
@@ -180,23 +184,28 @@ que usa o Docker) aparecem como **Só no PC**, com o comando para rodar no termi
 | FinOps por ambiente | **138 / 138** verificações: cada número dos 3 ambientes igual ao gabarito (também os que o painel do hub mostra, inclusive na página de cada tenant), nenhum dado de um ambiente no relatório de outro e mudanças nos dados mudando o resultado do jeito certo |
 | Catálogo de automações | **26 / 26** verificações: gabarito escrito à mão (execuções, falhas, taxa, dono, conexões, quem chama quem, causa provável), casos de borda (parada, exatamente 10% de falhas, desabilitada, sem dono), a leitura do Azure com um Azure falso (sem gravar credencial) e sabotagem |
 | Páginas do hub | **29 / 29** verificações: painel, operação e documentos com as mesmas cores e o mesmo modo claro/escuro, a mesma barra de ícones e cada ícone abrindo a sua seção |
-| Ambiente de ponta a ponta | Alerta real e assinado do Grafana vira chamado; alerta falso é recusado; tarefa roda pelo hub; sincronização atrasada abre chamado |
+| Coleta de dados reais | **27 / 27** verificações contra um Azure falso (identidade gerenciada, exportação FOCUS com manifest e Gzip, Resource Graph paginado, CPU do Azure Monitor): o FinOps com os dados coletados dá **exatamente** o resultado da demonstração |
+| Hub na nuvem | **37 / 37** verificações: endereço permitido, job iniciado sem trocar a configuração, Grafana atrás do hub sem passar o login, conversa com os agentes (ferramenta não liberada é recusada), inclusive com o `docker-agent` de verdade |
+| Implantação na nuvem | **31 / 31** regras: Bicep compila sem aviso, só o hub é público, ACR sem admin, função do hub sem `listSecrets`, imagens sem root, nenhuma senha na tela |
+| Ambiente de ponta a ponta | Painéis e 8 alertas provisionados; os alertas do painel disparam de verdade (e só na subscrição que estoura) sem abrir chamado; tarefa roda pelo hub; sincronização atrasada dispara o alerta |
 | Sabotagem | Cada bateria foi estragada de propósito de vários jeitos e reprovou em todos |
 
 ## Testes automáticos (CI)
 
-A cada `push`, o [GitHub Actions](.github/workflows/ci.yml) roda quatro verificações, sem Azure, sem modelo de IA e sem nenhum segredo:
+A cada `push`, o [GitHub Actions](.github/workflows/ci.yml) roda cinco verificações, sem Azure, sem modelo de IA e sem nenhum
+segredo. As actions são fixadas pelo SHA do commit (uma tag movida não troca o código que roda):
 
 | Verificação | O que garante |
 |---|---|
 | **Qualidade do código** | `ruff` sem erros (armadilhas comuns, imports, estilo) |
-| **Testes** no Linux e no Windows, Python 3.10 e 3.13 | leitor de Logic Apps, gabarito FinOps, FinOps por ambiente, receptor de alertas, corretor da avaliação, agendador, comparação de versões, catálogo de automações, páginas do hub, relatório e documentação; e a documentação guardada continua igual ao que o código gera |
-| **Ambiente Docker de ponta a ponta** | sobe Postgres + Grafana + receptor + hub, confere painéis, alertas e permissões do usuário só-leitura, espera um **alerta real e assinado do Grafana virar chamado**, confere que alerta sem assinatura é recusado, roda uma tarefa pelo hub e testa o histórico e o alerta de sincronização atrasada |
+| **Testes** no Linux e no Windows, Python 3.10 e 3.13 | leitor de Logic Apps, gabarito FinOps, FinOps por ambiente, receptor de alertas, corretor da avaliação, agendador, comparação de versões, catálogo de automações, páginas do hub, **coleta de dados reais contra um Azure falso** (o FinOps tem que dar o mesmo resultado), **hub na nuvem** (job, Grafana atrás do hub, conversa com os agentes) e **regras de segurança da implantação**; e a documentação guardada continua igual ao que o código gera |
+| **Ambiente Docker de ponta a ponta** | sobe Postgres + Grafana + hub, confere os 3 painéis, as 8 regras de alerta (nenhuma manda para fora), as permissões do usuário só-leitura, espera os **alertas do painel dispararem de verdade** (previsão acima do orçamento só no desenvolvimento, Logic App crítica, pico de custo) sem abrir chamado, roda uma tarefa pelo hub e testa o histórico e o alerta de sincronização atrasada |
+| **Imagens da nuvem** | constrói as 4 imagens, confere que hub e agentes rodam sem root e sem `.env`, o `docker-agent` pelo SHA-256 e compila o template Bicep |
 | **Segredos** | `gitleaks` confere que nenhuma chave ou senha real entrou no histórico |
 
 Na sua máquina, o mesmo conjunto roda com `python tools/rodar.py ci` e, com o ambiente no ar, `python tests/testar_ambiente.py`
 (termina com `RESULTADO: AMBIENTE OK`). O [Dependabot](.github/dependabot.yml) abre pull requests quando saem versões novas das
-actions, das imagens do compose e do Dockerfile. Opcional: `pip install pre-commit==4.6.2 && pre-commit install` roda o `ruff`
+actions (já com o SHA novo), das imagens do compose e dos Dockerfiles. Opcional: `pip install pre-commit==4.6.2 && pre-commit install` roda o `ruff`
 e o `gitleaks` antes de cada commit.
 
 ## Avaliação dos agentes
@@ -304,12 +313,17 @@ na exportação e dá para trocar por assinatura.
 
 ## Ambiente local e segurança
 
-- **Portas só nesta máquina:** hub, Grafana e receptor publicam a porta em `127.0.0.1`. Ninguém na rede alcança.
-- **Alertas assinados:** o Grafana assina cada alerta com HMAC-SHA256 (`hmacConfig` do contact point). O receptor recusa alerta
-  sem assinatura, com segredo errado, alterado no caminho ou com carimbo de tempo de mais de 5 minutos. O segredo fica no
-  `.env`, criado por `tools/preparar_ambiente.py` e fora do Git.
-- **Hub só obedece à própria página:** executar uma tarefa exige um cabeçalho que só a página do hub manda; o hub só atende
-  endereços locais (contra *DNS rebinding*) e não mostra a configuração do Azure nem arquivos ocultos.
+- **Portas só nesta máquina:** hub e Grafana publicam a porta em `127.0.0.1`; a API dos agentes nem publica porta (só o hub fala
+  com ela, com token). Ninguém na rede alcança.
+- **Senhas aleatórias:** Postgres, usuário só-leitura do Grafana, admin do Grafana e token dos agentes saem de
+  `tools/preparar_ambiente.py` (48 caracteres), ficam só no `.env` (fora do Git) e o compose não sobe sem elas.
+- **Alertas assinados (quando os chamados forem ligados):** o Grafana assina cada alerta com HMAC-SHA256 e o receptor recusa
+  alerta sem assinatura, com segredo errado, alterado no caminho ou com mais de 5 minutos.
+- **Hub só obedece à própria página:** executar uma tarefa ou conversar com os agentes exige um cabeçalho que só a página do
+  hub manda; o hub só atende os endereços permitidos (contra *DNS rebinding*) e não mostra a configuração do Azure nem
+  arquivos ocultos.
+- **Na nuvem:** login do Microsoft Entra ID, só o hub é público, identidades gerenciadas sem chave, senhas só como segredos
+  dos apps, imagens sem root. Detalhes em [docs/nuvem.md](docs/nuvem.md#segurança).
 
 ## Logic App real e sincronização agendada
 
@@ -328,17 +342,21 @@ python tools/agendador.py --status                  # a tarefa e a última rodad
 - **Histórico no Postgres:** a API do Azure devolve só as últimas execuções; o Postgres guarda todas as que já viu e cada
   sincronização vira uma linha, o que dá tendência no painel de operação.
 
-## Alertas que viram chamados
+## Alertas no Grafana (chamados desligados até o Jira)
 
-| Alerta | Dispara quando | O chamado traz |
-|---|---|---|
-| Recurso sem dono | Recurso sem a tag `owner` com custo nos dados FinOps | Serviço, grupo, desde quando, custo e próximos passos |
-| Logic App com falha | Execução com falha nas últimas 24 h | Ações que falharam, o que cada uma faz, retentativa e tratamento de erro |
-| Custo medido ≠ previsto | Ações por execução medidas diferentes das previstas | Previsto, medido e o que pode explicar |
-| Sincronização atrasada | Mais de 2 intervalos do agendador sem sincronizar | Última rodada, o passo que falhou e o que conferir (PC, `az login`, Docker) |
+Os alertas ficam **só no Grafana**: aparecem na lista "Alertas disparando" do painel da subscrição, sem chamado e sem e-mail.
 
-Para testar sem quebrar nada: `python tools/carregar_grafana.py --simular-falha` (em ~1 min abre um chamado) e depois
-`--limpar-simulacao` (o chamado é marcado como resolvido).
+| Alerta | Dispara quando |
+|---|---|
+| Previsão acima do orçamento | A previsão do mês da subscrição passa de 100% do orçamento |
+| Gasto acima de 80% | O gasto do mês até hoje já passou de 80% do orçamento |
+| Pico de custo | Recurso novo ou que passou a custar mais de 50% acima da média do mês anterior |
+| Logic App crítica | Falhas acima de 10%, conexão com erro ou automação parada (catálogo) |
+| Recurso sem dono | Recurso com custo e sem as tags de dono e centro de custo |
+| Operação do piloto | Logic App real com falha, custo medido diferente do previsto, sincronização atrasada |
+
+O receptor de chamados continua no código e testado: `docker compose --profile chamados up -d` e o contact point em
+[`grafana/chamados/`](grafana/chamados/) ligam de novo (próximo passo: Jira).
 
 ## Catálogo de automações
 
@@ -409,12 +427,12 @@ Nos YAMLs, os agentes usam o modelo `principal` (`first_available: [foundry, loc
 ```text
 agents/        equipes do Docker Agent (FinOps e documentação) e o teste curto do modelo no Foundry
 tools/         ferramentas em Python: leitor, documentação, catálogo, comparação, Azure, agendador, receptor de alertas e hub
-docker/        imagem do hub e do receptor (Python + cliente do Postgres)
+docker/        imagens: hub/job/receptor (Python + psql), agentes (docker agent serve api), Postgres e Grafana da nuvem
 evals/         avaliação dos agentes: perguntas com gabarito, corretor e resultados por modelo
 tests/         validadores e baterias de teste, com casos e gabaritos (testar_ambiente.py: Docker de ponta a ponta)
 data/          gerador de custos no formato FOCUS + gabarito das anomalias; data/tenants/: 3 ambientes fictícios (um tenant cada) com gabarito
 logicapps/     Logic Apps de exemplo (fictícias), dados de operação fictícios com gabarito, a Logic App real de teste e versões anteriores
-azure/         definição e modelo ARM da Logic App de teste + passo a passo
+azure/         Logic App de teste (definição, modelo ARM, passo a passo) e azure/nuvem/: template Bicep e script de implantação
 grafana/       provisionamento: datasource, painéis e alertas
 docs/          documentação gerada das Logic Apps, comparações de versões, guia completo e imagens deste README
 relatorios/    relatórios gerados (inclui as tentativas que falharam e os executivos por ambiente)
@@ -428,8 +446,10 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - A avaliação tem 23 perguntas e uma rodada por modelo: mostra a tendência, não é uma medida estatística (`--repetir` mostra a variação).
 - O modelo local é pequeno: por isso a redação dos números fica em código. Com um modelo maior, dá para devolver a redação ao agente mantendo os validadores e a avaliação.
 - O que um trecho de JavaScript (ação *Execute JavaScript Code*) lê de outras ações não é analisado; a documentação avisa quando isso acontece.
-- Os chamados são arquivos locais (simulação do Jira).
-- O FinOps por ambiente ainda roda só com dados fictícios; as economias de *rightsizing* (50% com um tamanho abaixo) e de desligar fora do horário (60 das 168 horas) são estimativas: a VM desligada deixa de pagar computação, mas o disco continua cobrando.
+- Os chamados estão desligados até a integração com o Jira (o receptor local continua testado).
+- A coleta de dados reais está pronta e testada contra um Azure falso; ainda falta rodar com a exportação FOCUS da empresa.
+- Na nuvem, o Postgres é um container com dados recriados a cada sincronização (histórico longo: Azure Database for PostgreSQL).
+- No FinOps por ambiente, as economias de *rightsizing* (50% com um tamanho abaixo) e de desligar fora do horário (60 das 168 horas) são estimativas: a VM desligada deixa de pagar computação, mas o disco continua cobrando.
 
 ## Próximos passos
 
@@ -437,9 +457,10 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - [ ] Conferir que o total da exportação FOCUS bate com a API do Cost Management no mesmo período
 - [ ] Catálogo com todas as Logic Apps da assinatura (Azure Resource Graph), não só as configuradas
 - [ ] Chamados num Jira de verdade (API oficial do Jira Cloud)
-- [ ] Custo real em vez dos dados fictícios: exportação FOCUS agendada de cada tenant ou acesso de leitura ao Cost Management
-- [ ] Inventário real pelo Azure Resource Graph em cada tenant (com Azure Lighthouse para ler vários de um lugar só)
-- [ ] Painel do Grafana por ambiente e alerta de orçamento (previsão acima de 100%)
+- [x] Coleta do custo real (exportação FOCUS) e do inventário (Resource Graph + Azure Monitor) com identidade gerenciada
+- [ ] Ligar a coleta na exportação FOCUS da empresa e conferir os primeiros números com o Cost Management
+- [x] Painel do Grafana por subscrição e alerta de orçamento (previsão acima de 100%)
+- [x] Implantação no Azure Container Apps (Bicep + script, login do Entra ID, job agendado, conversa com os agentes)
 - [ ] Rodada da avaliação com o GPT-5.4 mini no Foundry (configuração pronta em [`docs/foundry.md`](docs/foundry.md)): usar na empresa se não piorar acertos nem invenções
 
 ## Fontes oficiais
@@ -449,6 +470,7 @@ Guia detalhado de cada parte (todos os comandos, arquivos e o gabarito das anoma
 - **FinOps:** [FinOps Framework](https://www.finops.org/framework/) · [FOCUS](https://focus.finops.org/) · [FinOps hubs (vários tenants)](https://learn.microsoft.com/cloud-computing/finops/toolkit/hubs/finops-hubs-overview) · [Exportações do Cost Management](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-improved-exports) · [Azure Lighthouse](https://learn.microsoft.com/azure/lighthouse/concepts/cross-tenant-management-experience) · [Lighthouse em empresas com vários tenants](https://learn.microsoft.com/azure/lighthouse/concepts/enterprise) · [Vários tenants Microsoft Entra (CAF)](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/landing-zone/design-area/multi-tenant/scenarios) · [Auto-shutdown de VM](https://learn.microsoft.com/azure/virtual-machines/auto-shutdown-vm) · [Start/Stop VMs v2](https://learn.microsoft.com/azure/azure-functions/start-stop-v2/overview) · [Coletar e revisar dados de custo (Well-Architected)](https://learn.microsoft.com/azure/well-architected/cost-optimization/collect-review-cost-data)
 - **Microsoft Foundry:** [Endpoints (v1, Responses API)](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/endpoints) · [Regiões dos modelos](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) · [Dados, privacidade e segurança](https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy)
 - **Azure e Windows:** [Esquema FOCUS do Azure](https://learn.microsoft.com/azure/cost-management-billing/dataset-schema/cost-usage-details-focus) · [Agendador de Tarefas (schtasks create)](https://learn.microsoft.com/windows-server/administration/windows-commands/schtasks-create)
+- **Azure Container Apps:** [Visão geral](https://learn.microsoft.com/azure/container-apps/overview) · [Jobs](https://learn.microsoft.com/azure/container-apps/jobs) · [Identidade gerenciada](https://learn.microsoft.com/azure/container-apps/managed-identity) · [Login com Entra ID](https://learn.microsoft.com/azure/container-apps/authentication-entra) · [Ingress](https://learn.microsoft.com/azure/container-apps/ingress-overview) · [Azure Files](https://learn.microsoft.com/azure/container-apps/storage-mounts) · [Docker Agent: API server](https://docs.docker.com/ai/docker-agent/features/api-server/)
 - **Grafana:** [Alertas por arquivo](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/) · [Webhook e assinatura HMAC](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) · [Datasource PostgreSQL](https://grafana.com/docs/grafana/latest/datasources/postgres/configure/)
 
 ## Licença

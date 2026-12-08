@@ -1,5 +1,7 @@
 # Testes automáticos: rodam a cada push e pull request.
 # Nada aqui precisa de Azure, de modelo de IA ou de segredo: só o código, os dados fictícios e o Docker do GitHub.
+# As actions são fixadas pelo SHA do commit (o comentário diz a versão): uma tag movida não troca o código que roda.
+# O Dependabot (.github/dependabot.yml) abre pull request quando sai versão nova, já com o SHA novo.
 name: CI
 
 on:
@@ -20,8 +22,8 @@ jobs:
     name: Qualidade do código (ruff)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
       - run: pip install ruff==0.17.5
@@ -38,8 +40,8 @@ jobs:
           - { os: ubuntu-latest, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Bateria do leitor, gabarito FinOps, receptor, relatório e documentação
@@ -52,7 +54,7 @@ jobs:
           git diff --exit-code -I '^(created|updated):' -I 'Gerad[oa] (automaticamente|em)' -I '^# Relatório FinOps' -- docs relatorios
       - name: Logs das execuções
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: logs-${{ matrix.os }}-py${{ matrix.python }}
           path: relatorios/execucoes/
@@ -62,17 +64,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - name: Criar o .env com um segredo aleatório para assinar os alertas
+      - name: Criar o .env com senhas aleatórias (Postgres, Grafana, token dos agentes)
         run: python tools/preparar_ambiente.py
-      - name: Subir Postgres + Grafana + receptor + hub
+      - name: Subir Postgres + Grafana + hub (chamados desligados)
         run: docker compose up -d --build --wait
       - name: Carregar os dados do piloto no Postgres
         run: python tools/carregar_grafana.py
-      - name: Grafana provisionado, alerta assinado virando chamado e hub no container
+      - name: Grafana provisionado, alertas do painel disparando (sem chamado) e hub no container
         run: python tests/testar_ambiente.py
       - name: Logs dos containers
         if: failure()
@@ -81,13 +83,35 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  imagens:
+    name: Imagens da nuvem (Azure Container Apps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Construir as 4 imagens (o docker-agent é conferido pelo SHA-256)
+        run: |
+          docker build -f docker/Dockerfile -t hubfinops:ci .
+          docker build -f docker/Dockerfile.agentes -t hubfinops-agentes:ci .
+          docker build -f docker/Dockerfile.postgres -t hubfinops-postgres:ci .
+          docker build -f docker/Dockerfile.grafana -t hubfinops-grafana:ci .
+      - name: Sem .env nem config/ dentro das imagens e sem root no hub e nos agentes
+        run: |
+          for i in hubfinops hubfinops-agentes; do
+            test "$(docker run --rm --entrypoint id $i:ci -u)" = "10001"
+            docker run --rm --entrypoint sh $i:ci -c 'test ! -e /app/.env && test ! -e /app/config && test ! -e /app/.git'
+          done
+          docker run --rm --entrypoint docker-agent hubfinops-agentes:ci version
+      - name: Template Bicep compila e segue as regras de segurança
+        run: python tests/validar_nuvem.py
+
   segredos:
     name: Nenhum segredo no repositório (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

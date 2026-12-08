@@ -9,7 +9,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
-  - package-ecosystem: docker          # imagem do hub e do receptor (docker/Dockerfile)
+  - package-ecosystem: docker          # imagens do hub/job, agentes, postgres e grafana (docker/Dockerfile*)
     directory: /docker
     schedule:
       interval: monthly

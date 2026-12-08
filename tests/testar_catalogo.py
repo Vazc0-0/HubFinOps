@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -236,7 +237,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 tmp = Path(tempfile.mkdtemp(prefix="operacao-"))
 az.ARM, az.SAIDA, az.CONFIG = f"http://127.0.0.1:{srv.server_address[1]}", tmp, tmp / "azure.json"
 az.CONFIG.write_text(json.dumps({"assinatura": "0000", "grupo": "rg-teste", "nome": "la-precos-logicapps"}), encoding="utf-8")
-az._token["v"] = "token-falso"
+az.azure_token._cache[az.azure_token.ARM] = ("token-falso", time.time() + 3600)  # sem az login nos testes
 dados = az.operacao()
 srv.shutdown()
 arq = tmp / "la-precos-logicapps-operacao.json"

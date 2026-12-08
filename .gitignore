@@ -6,9 +6,10 @@ logicapps/reais/*.json
 apresentacao/
 relatorios/hook.log
 docs/logicapps/hook.log
-config/azure.json
+config/
+data/reais/
 relatorios/azure/
-chamados/
+/chamados/
 relatorios/historico.jsonl
 relatorios/execucoes/
 relatorios/agendador.json

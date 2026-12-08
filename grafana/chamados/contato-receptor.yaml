@@ -1,0 +1,33 @@
+# CHAMADOS DESLIGADOS até a integração com o Jira. Este arquivo NÃO é provisionado por padrão.
+# Para religar o caminho alerta -> chamado (receptor em tools/receptor_chamados.py):
+#   1. copie este arquivo para grafana/provisioning/alerting/
+#   2. no .env: RECEPTOR_URL_HUB=http://receptor:8088
+#   3. docker compose --profile chamados up -d --build   (o Grafana precisa de RECEPTOR_URL=http://receptor:8088/alerta
+#      e PILOTO_WEBHOOK_SEGREDO no ambiente: acrescente no serviço grafana do docker-compose.yml)
+# Formato oficial de provisionamento por arquivo:
+# https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Receptor de chamados do piloto
+    receivers:
+      - uid: receptor-chamados
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: ${RECEPTOR_URL}
+          httpMethod: POST
+          # cada alerta vai assinado (HMAC-SHA256 do "carimbo:corpo"); o receptor recusa o que não confere
+          hmacConfig:
+            secret: $PILOTO_WEBHOOK_SEGREDO
+            header: X-Grafana-Alerting-Signature
+            timestampHeader: X-Grafana-Alerting-Signature-Timestamp
+
+policies:
+  - orgId: 1
+    receiver: Receptor de chamados do piloto
+    group_by: [alertname, regra]
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 4h

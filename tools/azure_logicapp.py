@@ -1,6 +1,7 @@
 """Liga o projeto a uma Logic App REAL no Azure (somente leitura).
 
-Usa a Azure CLI (`az`), já logada com `az login`, para chamar as APIs oficiais:
+Autentica pela identidade gerenciada (na nuvem, Azure Container Apps) ou pela Azure CLI já logada com `az login`
+(no PC), veja tools/azure_token.py, e chama as APIs oficiais:
   - Workflows - Get ............ definição da Logic App
   - Workflow Runs - List ........ últimas execuções
   - Workflow Run Actions - List . status de cada ação em cada execução
@@ -8,7 +9,9 @@ Usa a Azure CLI (`az`), já logada com `az login`, para chamar as APIs oficiais:
   - Azure Monitor Metrics ...... BillableActionExecutions, BillableTriggerExecutions, TotalBillableExecutions,
                                   RunsSucceeded e RunsFailed (execuções por dia, para o catálogo)
   - Connections - Get .......... status das conexões usadas (Microsoft.Web/connections), para o catálogo
-A Azure CLI só entrega o token de acesso (az account get-access-token); as chamadas são feitas direto.
+A identidade gerenciada ou a Azure CLI só entregam o token de acesso; as chamadas são feitas direto.
+Configuração: config/azure.json (comando configurar) ou, na nuvem, as variáveis AZURE_ASSINATURA, AZURE_GRUPO e
+AZURE_LOGICAPP (sem nenhum ID no repositório).
 Nada é criado, alterado ou apagado no Azure.
 
 Referências oficiais:
@@ -34,8 +37,6 @@ Comandos (rodar na raiz do projeto):
 """
 import json
 import os
-import shutil
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -44,6 +45,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import azure_token  # noqa: E402
 import logicapp_parser as lp  # noqa: E402
 
 CONFIG = ROOT / "config" / "azure.json"
@@ -63,30 +65,18 @@ def utf8_stdout():
 
 
 def cfg():
-    if not CONFIG.exists():
+    env = {k: os.environ.get(v) for k, v in (("assinatura", "AZURE_ASSINATURA"), ("grupo", "AZURE_GRUPO"),
+                                             ("nome", "AZURE_LOGICAPP"))}
+    if not CONFIG.exists() and all(env.values()):  # na nuvem: variáveis do Container Apps Job
+        c = env
+    elif not CONFIG.exists():
         raise ErroAzure("Falta configurar. Rode: python tools/azure_logicapp.py configurar "
                         "--assinatura <id> --grupo <grupo> --nome <logic-app>")
-    c = json.loads(CONFIG.read_text(encoding="utf-8"))
+    else:
+        c = json.loads(CONFIG.read_text(encoding="utf-8"))
     c["id"] = (f"/subscriptions/{c['assinatura']}/resourceGroups/{c['grupo']}"
                f"/providers/Microsoft.Logic/workflows/{c['nome']}")
     return c
-
-
-def az(*args):
-    exe = shutil.which("az")  # no Windows encontra o az.cmd
-    if not exe:
-        raise ErroAzure("Azure CLI não encontrada. Instale (winget install --exact --id Microsoft.AzureCLI), "
-                        "feche e abra o terminal e rode: az login")
-    # a Azure CLI é feita em Python: estas variáveis fazem ela responder em UTF-8 também no Windows
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-    r = subprocess.run([exe, *args, "--output", "json"], capture_output=True, env=env)
-    r.stdout, r.stderr = texto(r.stdout), texto(r.stderr)
-    if r.returncode != 0:
-        msg = (r.stderr or r.stdout).strip()
-        if "az login" in msg or "AADSTS" in msg or "No subscription found" in msg:
-            raise ErroAzure("Azure CLI sem login válido. Rode: az login   (detalhe: " + msg.splitlines()[-1] + ")")
-        raise ErroAzure(msg.splitlines()[-1] if msg else f"az terminou com código {r.returncode}")
-    return json.loads(r.stdout) if r.stdout.strip() else None
 
 
 def texto(b):
@@ -100,15 +90,14 @@ def texto(b):
 
 
 ARM = os.environ.get("AZURE_ARM_URL", "https://management.azure.com")  # trocado só nos testes
-_token = {}
 
 
 def token():
-    """Token de acesso do Azure Resource Manager, pedido à Azure CLI já logada (fica só na memória)."""
-    if "v" not in _token:
-        t = az("account", "get-access-token", "--resource", "https://management.azure.com/")
-        _token["v"] = t["accessToken"]
-    return _token["v"]
+    """Token de acesso do Azure Resource Manager: identidade gerenciada ou Azure CLI (fica só na memória)."""
+    try:
+        return azure_token.token(azure_token.ARM)
+    except azure_token.ErroToken as e:
+        raise ErroAzure(str(e)) from None
 
 
 def get(caminho):
@@ -137,7 +126,7 @@ def _get_url(url):
         except ValueError:
             msg = corpo
         if e.code == 401:
-            raise ErroAzure("Login expirado. Rode: az login") from None
+            raise ErroAzure("Token recusado (401). No PC: az login. Na nuvem: confira a identidade gerenciada.") from None
         if e.code == 404:
             raise ErroAzure(f"Não encontrado (confira assinatura, grupo e nome em config/azure.json): {msg}") from None
         if e.code == 403:

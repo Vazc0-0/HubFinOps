@@ -13,12 +13,16 @@
   - Métodos de teste: como cada coisa é conferida
   - Documentos: relatórios, docs geradas e PDFs
 
+  - Conversar: chat com as equipes de agentes (quando a API do Docker Agent estiver ligada: AGENTES_URL)
+
 Uso (na raiz do projeto):  python tools/hub.py          -> abre http://localhost:8090 no navegador
                            python tools/hub.py --sem-abrir
 Só escuta em 127.0.0.1 (esta máquina). Os botões só rodam as tarefas da lista de tools/rodar.py.
 No docker compose ele roda num container (HUB_HOST=0.0.0.0), mas a porta só é publicada em 127.0.0.1.
-Pedidos para executar tarefas só valem vindos da própria página (cabeçalho X-Piloto-Hub e Host local):
+Pedidos para executar tarefas só valem vindos da própria página (cabeçalho X-Piloto-Hub e Host permitido):
 outro site aberto no navegador não consegue disparar tarefas.
+Na nuvem (Azure Container Apps) o login é do Microsoft Entra ID, na frente do hub; o que muda aqui dentro está em
+tools/hub_nuvem.py (endereço permitido, job de sincronização, Grafana atrás do hub, conversa com os agentes).
 """
 import html
 import json
@@ -36,14 +40,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import historico  # noqa: E402
+import hub_nuvem  # noqa: E402
 import rodar  # noqa: E402
 
 ROOT = historico.ROOT
 PORTA = 8090
 GRAFANA = os.environ.get("GRAFANA_URL", "http://localhost:3000")  # usado pelo hub (no compose: http://grafana:3000)
 GRAFANA_NAVEGADOR = os.environ.get("GRAFANA_URL_NAVEGADOR", "http://localhost:3000")  # usado pela página no navegador
-RECEPTOR = os.environ.get("RECEPTOR_URL_HUB", "http://localhost:8088")
-HOSTS_LOCAIS = {"localhost", "127.0.0.1", "[::1]"}
+# Chamados desligados até a integração com o Jira: o receptor só existe se RECEPTOR_URL_HUB estiver definido
+# (docker compose --profile chamados). Sem ele, a tela de chamados some e os alertas ficam só no Grafana.
+RECEPTOR = os.environ.get("RECEPTOR_URL_HUB") or None
+CHAMADOS_ATIVOS = bool(RECEPTOR)
+HOSTS = hub_nuvem.hosts_permitidos()  # localhost + HUB_HOSTS_PERMITIDOS (na nuvem: o endereço do app)
 EXTENSOES = {".md": "text/markdown", ".pdf": "application/pdf", ".json": "application/json", ".log": "text/plain",
              ".png": "image/png", ".csv": "text/csv"}
 RODANDO = {}  # tarefa -> id da execução em andamento (iniciada pelo hub)
@@ -156,7 +164,7 @@ def azure():
 
 
 def agendador():
-    arq = ROOT / "relatorios" / "agendador.json"
+    arq = Path(os.environ.get("PILOTO_AGENDADOR_ESTADO", ROOT / "relatorios" / "agendador.json"))
     e = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
     atrasado = None
     if e.get("a_cada_h") and e.get("ultima_rodada"):
@@ -259,15 +267,21 @@ def estado():
         except (KeyError, ValueError):
             pass
     tarefas = [{"id": k, "titulo": t, "descricao": d, "grupo": g, "comando": " ".join("python" if c == rodar.PY else c for c in cmd),
-                "rodando": k in RODANDO, "ultimo": ultimo(hist, t), "indisponivel": rodar.falta(k)}
+                "rodando": k in RODANDO, "ultimo": ultimo(hist, t), "no_job": hub_nuvem.vai_para_o_job(k),
+                "indisponivel": None if hub_nuvem.vai_para_o_job(k) else rodar.falta(k)}
                for k, (t, cmd, d, g) in rodar.TAREFAS.items()]
     return {"gerado_em": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "servicos": {"grafana": servico(f"{GRAFANA}/api/health"), "receptor": servico(f"{RECEPTOR}/")},
+            "servicos": {"grafana": servico(f"{GRAFANA}/api/health"),
+                         "receptor": servico(f"{RECEPTOR}/") if CHAMADOS_ATIVOS else None},
+            "chamados_ativos": CHAMADOS_ATIVOS,
+            "nuvem": {"job": _seguro(hub_nuvem.execucoes_job), "agentes": _seguro(hub_nuvem.agentes_disponiveis, {"ligado": False}),
+                      "grafana_proxy": hub_nuvem.grafana_proxy()},
             "tarefas": tarefas, "historico": hist, "em_andamento": [h for h in hist if h.get("status") == "em andamento"],
             "finops": _seguro(finops), "logicapps": _seguro(logicapps, []), "catalogo": _seguro(catalogo, {}), "azure": _seguro(azure),
             "ranking_logicapps": _seguro(ranking_logicapps, {"itens": []}), "chamados": _seguro(chamados, []),
             "documentos": _seguro(documentos, {}), "agendador": _seguro(agendador, {}), "tenants": _seguro(tenants, {}),
             "grafana": {"url": GRAFANA_NAVEGADOR, "paineis": [
+                {"uid": "subscricao-custos-alertas", "titulo": "Subscrição: custos e alertas"},
                 {"uid": "piloto-operacao", "titulo": "Logic App real e operação do piloto"},
                 {"uid": "finops-custos-demo", "titulo": "FinOps: custos Azure (dados sintéticos)"}]}}
 
@@ -282,6 +296,16 @@ def executar(tarefa):
     def alvo():
         try:
             for t in (rodar.SEQUENCIA_TUDO if tarefa == "tudo" else [tarefa]):
+                if hub_nuvem.vai_para_o_job(t):  # na nuvem: quem lê o Azure é o Container Apps Job
+                    try:
+                        execucao = hub_nuvem.iniciar_job()
+                        historico.evento(rodar.TAREFAS[t][0], "disparada",
+                                         f"Job de sincronização iniciado no Azure (execução {execucao})", origem="hub")
+                    except Exception as e:  # noqa: BLE001
+                        historico.evento(rodar.TAREFAS[t][0], "falhou", f"Não deu para iniciar o job: {e}", origem="hub")
+                    if tarefa == "tudo":
+                        break  # o job já faz coleta/Azure + carga no Grafana
+                    continue
                 if rodar.falta(t):  # ex.: Azure no hub em Docker: registra o motivo e segue
                     historico.evento(rodar.TAREFAS[t][0], "pulada", rodar.falta(t), origem="hub")
                     continue
@@ -387,14 +411,18 @@ class Hub(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def _host_local(self):
-        """Só responde a endereços locais: um site de fora que aponte o próprio nome para 127.0.0.1
-        (DNS rebinding) não consegue ler o hub."""
-        return (self.headers.get("Host") or "").rsplit(":", 1)[0].lower() in HOSTS_LOCAIS
+        """Só responde aos endereços permitidos (localhost e, na nuvem, o endereço do app): um site de fora que
+        aponte o próprio nome para o hub (DNS rebinding) não consegue ler nada."""
+        return (self.headers.get("Host") or "").rsplit(":", 1)[0].lower() in HOSTS
 
     def do_GET(self):
         if not self._host_local():
-            return self._envia(403, "Hub só atende endereços locais (localhost).", "text/plain; charset=utf-8")
+            return self._envia(403, "Hub só atende os endereços permitidos (localhost).", "text/plain; charset=utf-8")
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/grafana/") and hub_nuvem.grafana_proxy():
+            return hub_nuvem.repassar_grafana(self, GRAFANA)
+        if u.path == "/api/chat/agentes":
+            return self._envia(200, json.dumps(hub_nuvem.agentes_disponiveis(), ensure_ascii=False), "application/json; charset=utf-8")
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/":
             return self._envia(200, _pagina("hub_painel.html", "<h1>hub_painel.html não encontrado</h1>"), "text/html; charset=utf-8")
@@ -436,15 +464,59 @@ class Hub(BaseHTTPRequestHandler):
         Um site qualquer não consegue mandar esse cabeçalho sem a permissão de CORS, que o hub nunca dá."""
         return self._host_local() and self.headers.get("X-Piloto-Hub") == "1"
 
+    def _json_do_corpo(self, limite=20000):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > limite:
+            return None
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return None
+
+    def _chat(self, u):
+        if not self._pedido_local():
+            return self._envia(403, json.dumps({"erro": "pedido fora da página do hub"}), "application/json")
+        if not hub_nuvem.agentes_url():
+            return self._envia(409, json.dumps({"erro": "API dos agentes desligada (AGENTES_URL)"}, ensure_ascii=False),
+                               "application/json; charset=utf-8")
+        if u.path == "/api/chat/sessao":
+            try:
+                return self._envia(200, json.dumps({"sessao": hub_nuvem.nova_sessao()}), "application/json")
+            except (OSError, ValueError, KeyError) as e:
+                return self._envia(502, json.dumps({"erro": f"API dos agentes: {e}"}, ensure_ascii=False),
+                                   "application/json; charset=utf-8")
+        d = self._json_do_corpo()
+        if not d or not str(d.get("mensagem") or "").strip() or not re.fullmatch(r"[\w\-]{1,80}", str(d.get("sessao") or "")):
+            return self._envia(400, json.dumps({"erro": "mensagem, sessão e agente são obrigatórios"}, ensure_ascii=False),
+                               "application/json; charset=utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def escrever(ev):
+            try:
+                self.wfile.write((json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            except OSError:
+                pass  # o navegador fechou a página
+        hub_nuvem.conversar(str(d.get("agente")), d["sessao"], str(d["mensagem"])[:4000], escrever)
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/grafana/") and hub_nuvem.grafana_proxy():
+            if not self._host_local():
+                return self._envia(403, "Hub só atende os endereços permitidos.", "text/plain; charset=utf-8")
+            return hub_nuvem.repassar_grafana(self, GRAFANA)
+        if u.path in ("/api/chat/sessao", "/api/chat/mensagem"):
+            return self._chat(u)
         if u.path.startswith("/api/executar/"):
             if not self._pedido_local():
                 return self._envia(403, json.dumps({"erro": "pedido fora da página do hub"}), "application/json")
             t = u.path.rsplit("/", 1)[-1]
             if t != "tudo" and t not in rodar.TAREFAS:
                 return self._envia(400, json.dumps({"erro": "tarefa desconhecida"}), "application/json")
-            if t != "tudo" and rodar.falta(t):
+            if t != "tudo" and rodar.falta(t) and not hub_nuvem.vai_para_o_job(t):
                 return self._envia(409, json.dumps({"erro": rodar.falta(t)}, ensure_ascii=False), "application/json; charset=utf-8")
             iniciou = executar(t)
             return self._envia(200, json.dumps({"iniciou": iniciou}), "application/json")
@@ -454,7 +526,11 @@ class Hub(BaseHTTPRequestHandler):
 def _pagina(nome, padrao):
     """Lê a página a cada pedido: ao atualizar o HTML, basta recarregar o navegador."""
     arq = Path(__file__).resolve().parent / nome
-    return arq.read_text(encoding="utf-8") if arq.exists() else padrao
+    if not arq.exists():
+        return padrao
+    html = arq.read_text(encoding="utf-8")
+    # com os chamados desligados, a página esconde o ícone, o selo do receptor e a seção (CSS: [data-chamados=off])
+    return html if CHAMADOS_ATIVOS else html.replace("<html ", '<html data-chamados="off" ', 1)
 
 
 def main(argv):

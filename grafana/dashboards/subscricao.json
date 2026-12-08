@@ -1,0 +1,1239 @@
+{
+  "uid": "subscricao-custos-alertas",
+  "title": "Subscrição: custos e alertas",
+  "tags": [
+    "finops",
+    "hub-finops"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "description": "Gastos da subscrição observada, previsão × orçamento e alertas que ficam só no Grafana. Números calculados em código (tools/grafana_finops.py).",
+  "templating": {
+    "list": [
+      {
+        "name": "assinatura",
+        "label": "Subscrição",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "focus-pg"
+        },
+        "refresh": 1,
+        "query": "SELECT assinatura FROM finops_assinatura ORDER BY (estoura IS TRUE) DESC, assinatura",
+        "definition": "SELECT assinatura FROM finops_assinatura ORDER BY (estoura IS TRUE) DESC, assinatura",
+        "includeAll": false,
+        "multi": false,
+        "sort": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Resumo do mês",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "title": "Gasto até hoje",
+      "type": "stat",
+      "description": "Do dia 1 até a data de corte dos dados.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "prefix:R$ ",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT gasto_mes AS \"Gasto\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Previsão do mês",
+      "type": "stat",
+      "description": "Calculada em código: gasto até hoje + média dos últimos 7 dias × dias restantes do mês.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "prefix:R$ ",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2495C"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT previsao AS \"Previsão\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Orçamento",
+      "type": "stat",
+      "description": "Definido para a subscrição (dados de demonstração).",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "prefix:R$ ",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FADE2A"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT orcamento AS \"Orçamento\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Economia possível",
+      "type": "stat",
+      "description": "Soma das oportunidades com evidência, ação e dono (tabela Onde economizar).",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "prefix:R$ ",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT economia_potencial AS \"Economia/mês\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Oportunidades",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 3,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT oportunidades AS \"Ações\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Previsão × orçamento",
+      "type": "gauge",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0,
+          "max": 150
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT pct_orcamento AS \"% do orçamento\" FROM finops_assinatura WHERE assinatura = '$assinatura'"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Gastos",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "title": "Custo por dia (vermelho = acima do limite diário do orçamento)",
+      "type": "barchart",
+      "description": "Limite diário = orçamento do mês ÷ dias do mês.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 15,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acima"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Dia",
+        "colorByField": "acima",
+        "legend": {
+          "showLegend": false
+        },
+        "barWidth": 0.7,
+        "xTickLabelSpacing": 60,
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(dia, 'DD/MM') AS \"Dia\", custo AS \"Custo do dia\", (CASE WHEN acima THEN 1 ELSE 0 END) AS \"acima\" FROM finops_diario WHERE assinatura = '$assinatura' ORDER BY dia"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Acumulado no mês × orçamento",
+      "type": "trend",
+      "description": "Linha cheia: real até a data de corte. Tracejada: previsão até o fim do mês. Amarela: orçamento.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 7,
+        "w": 9,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dia do mês"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Real"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Previsão"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    8,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Orçamento"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FADE2A"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Dia do mês",
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom",
+          "displayMode": "list"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT EXTRACT(DAY FROM dia)::int AS \"Dia do mês\", real AS \"Real\", previsao AS \"Previsão\", orcamento AS \"Orçamento\" FROM finops_acumulado WHERE assinatura = '$assinatura' ORDER BY dia"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Custo por resource group (30 dias)",
+      "type": "barchart",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 7,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "prefix:R$ ",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "Resource group",
+        "legend": {
+          "showLegend": false
+        },
+        "barWidth": 0.6,
+        "showValue": "always",
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT grupo AS \"Resource group\", custo_30d AS \"Custo\" FROM finops_rg WHERE assinatura = '$assinatura' ORDER BY custo_30d DESC"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Top 5 recursos (30 dias)",
+      "type": "table",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 7,
+        "y": 16,
+        "w": 9,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Recurso"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tipo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resource group"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Custo"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vs. 30 dias antes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 10
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT recurso AS \"Recurso\", split_part(tipo, '/', 2) AS \"Tipo\", grupo AS \"Resource group\", custo_30d AS \"Custo\", variacao_pct AS \"vs. 30 dias antes\" FROM finops_top WHERE assinatura = '$assinatura' ORDER BY posicao"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Alertas disparando (todas as subscrições · sem chamado e sem e-mail)",
+      "type": "alertlist",
+      "description": "Regras em grafana/provisioning/alerting/alertas.yaml. Chamados: etapa futura (Jira).",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 16,
+        "w": 8,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "viewMode": "list",
+        "groupMode": "default",
+        "groupBy": [],
+        "maxItems": 20,
+        "sortOrder": 3,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "alertInstanceLabelFilter": "",
+        "folder": null,
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": false,
+          "normal": false,
+          "error": true
+        },
+        "showInstances": false
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Automações e economia",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "title": "Situação das Logic Apps (30 dias)",
+      "type": "table",
+      "description": "Catálogo de automações (tools/catalogo_logicapps.py). Dados de operação dos exemplos são fictícios.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 13,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Crítico": {
+                  "text": "Crítico",
+                  "color": "red"
+                },
+                "Atenção": {
+                  "text": "Atenção",
+                  "color": "orange"
+                },
+                "OK": {
+                  "text": "OK",
+                  "color": "green"
+                },
+                "Sem dados": {
+                  "text": "Sem dados",
+                  "color": "text"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Situação"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% falhas"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Logic App"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Situação"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dono"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Falhas"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% falhas"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT logic_app AS \"Logic App\", situacao AS \"Situação\", dono AS \"Dono\", falhas_30d AS \"Falhas\", taxa_falha_pct AS \"% falhas\", causa AS \"Causa provável\" FROM logicapps_situacao ORDER BY ordem, logic_app"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Onde economizar",
+      "type": "table",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 13,
+        "y": 26,
+        "w": 11,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Economia/mês"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ação"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 250
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dono"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT acao AS \"Ação\", recurso AS \"Recurso\", dono AS \"Dono\", economia_mensal AS \"Economia/mês\", evidencia AS \"Evidência\" FROM finops_economia WHERE assinatura = '$assinatura' ORDER BY economia_mensal DESC"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Picos de custo no mês",
+      "type": "table",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 13,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Média/dia antes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Média/dia agora"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Impacto/mês"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT recurso AS \"Recurso\", to_char(desde, 'DD/MM/YYYY') AS \"Desde\", media_diaria_antes AS \"Média/dia antes\", media_diaria_agora AS \"Média/dia agora\", impacto_mensal AS \"Impacto/mês\", (CASE WHEN recurso_novo THEN 'recurso novo' ELSE aumento_pct::text || '%' END) AS \"Aumento\" FROM finops_picos WHERE assinatura = '$assinatura' ORDER BY impacto_mensal DESC"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "title": "Recursos sem dono",
+      "type": "table",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "focus-pg"
+      },
+      "gridPos": {
+        "x": 13,
+        "y": 35,
+        "w": 11,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Custo 30 dias"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:R$ "
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "focus-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT recurso AS \"Recurso\", custo_30d AS \"Custo 30 dias\" FROM finops_sem_dono WHERE assinatura = '$assinatura' ORDER BY custo_30d DESC"
+        }
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@ datasources:
     url: postgres:5432
     user: grafana_reader
     secureJsonData:
-      password: 'grafana_reader_demo'
+      password: $GRAFANA_LEITOR_SENHA   # do .env (tools/preparar_ambiente.py), passado pelo docker-compose
     jsonData:
       database: finops
       sslmode: 'disable'

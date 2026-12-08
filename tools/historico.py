@@ -18,8 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ARQ = Path(os.environ.get("PILOTO_HISTORICO", ROOT / "relatorios" / "historico.jsonl"))  # trocado só nos testes
-LOGS = ROOT / "relatorios" / "execucoes"
+# trocados nos testes e na nuvem (pasta compartilhada /dados, gravada pelo job e lida pelo hub)
+ARQ = Path(os.environ.get("PILOTO_HISTORICO", ROOT / "relatorios" / "historico.jsonl"))
+LOGS = Path(os.environ.get("PILOTO_LOGS", ROOT / "relatorios" / "execucoes"))
 
 
 def agora():

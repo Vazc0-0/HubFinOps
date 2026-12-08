@@ -101,7 +101,8 @@ confere("ON CONFLICT (logic_app, sincronizado_em) DO NOTHING" in sql, "sincroniz
 linha = next((l for l in sql.splitlines() if l.startswith("('la-precos-logicapps', '2026-11-20T12:00:00+00:00'")), "")
 confere(", 2, 1, " in linha and ", 15.0, " in linha and ", 6) ON CONFLICT" in linha,
         f"linha da sincronização (2 execuções, 1 falha, intervalo 6 h): {linha}")
-confere("azure_sincronizacoes" in sql.split("GRANT SELECT ON", 1)[1].split("TO", 1)[0], "leitor do Grafana sem acesso à tabela nova")
+confere(any("azure_sincronizacoes" in g.split("TO", 1)[0] for g in sql.split("GRANT SELECT ON")[1:]),
+        "leitor do Grafana sem acesso à tabela nova")
 
 # 4. diagnóstico do chamado
 ag.grava_estado(a_cada_h=6, ultima_rodada="2026-11-20T09:00:00-03:00", ultimo_resultado="falhou",
