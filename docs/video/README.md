@@ -4,6 +4,7 @@
 |---|---|---|
 | **[Apresentação com narração](hub-finops-apresentacao.mp4)** | Vender a ideia: da dor ao produto, com voz e legendas | 1:52 |
 | **[Apresentação com música](hub-finops-apresentacao-musica.mp4)** | O mesmo vídeo sem voz, só legendas e trilha de apresentação de produto (para tocar sem som alto ou em loop num evento) | 1:52 |
+| **[Demonstração do hub](hub-finops-demo.mp4)** | O hub como está hoje: painel FinOps, ambiente que vai estourar, Grafana da subscrição, conversa com os agentes, execução com log e o modo nuvem (job de sincronização), com legendas na tela | 1:50 |
 | **[Tour por todas as telas](hub-finops-tour.mp4)** | Mostrar o produto funcionando: cada tela do hub, com cursor, cliques e uma legenda por passo | ver abaixo |
 
 [![Hub FinOps · vídeo de apresentação](capa.jpg)](hub-finops-apresentacao.mp4)
